@@ -1,0 +1,12 @@
+/build/
+/tmp/
+/cmake-build-*/
+/results/*.csv
+/results/*.png
+*.exe
+*.obj
+*.user
+*.suo
+*.ini
+*.pdf
+/.vscode/
