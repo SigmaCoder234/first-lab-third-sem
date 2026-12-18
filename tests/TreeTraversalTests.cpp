@@ -1,26 +1,37 @@
 #include "TestSupport.hpp"
 #include "tree/BinarySearchTree.hpp"
 
-#include <algorithm>
+#include "tree/Buffer.hpp"
 #include <cstdlib>
-#include <vector>
+
 
 using Tree = lab::BinarySearchTree<int>;
 using lab::Traversal;
 
 namespace {
 
+using Values = lab::Buffer<int>;
+
+// Сравнивает результаты обходов по порядку и длине.
+bool operator==(const Values& a, const Values& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i] != b[i]) return false;
+    }
+    return true;
+}
+
 // Собирает значения обычного обхода.
-std::vector<int> visit(const Tree& tree, Traversal order) {
-    std::vector<int> values;
-    tree.for_each(order, [&](int value) { values.push_back(value); });
+Values visit(const Tree& tree, Traversal order) {
+    Values values;
+    tree.for_each(order, [&](int value) { values.push(value); });
     return values;
 }
 
 // Собирает значения прошитого обхода.
-std::vector<int> threaded(const Tree& tree) {
-    std::vector<int> values;
-    tree.for_each_threaded([&](int value) { values.push_back(value); });
+Values threaded(const Tree& tree) {
+    Values values;
+    tree.for_each_threaded([&](int value) { values.push(value); });
     return values;
 }
 
@@ -32,7 +43,7 @@ int balanced_height(const Tree::Node* node) {
     const int left = balanced_height(node->left());
     const int right = balanced_height(node->right());
     CHECK(std::abs(left - right) <= 1);
-    return 1 + std::max(left, right);
+    return 1 + (left > right ? left : right);
 }
 
 }  // namespace
@@ -50,12 +61,12 @@ int main() {
             tree.insert(value);
         }
 
-        CHECK(visit(tree, Traversal::klp) == std::vector<int>{8, 3, 1, 6, 4, 7, 10, 14, 13});
-        CHECK(visit(tree, Traversal::kpl) == std::vector<int>{8, 10, 14, 13, 3, 6, 7, 4, 1});
-        CHECK(visit(tree, Traversal::lkp) == std::vector<int>{1, 3, 4, 6, 7, 8, 10, 13, 14});
-        CHECK(visit(tree, Traversal::lpk) == std::vector<int>{1, 4, 7, 6, 3, 13, 14, 10, 8});
-        CHECK(visit(tree, Traversal::plk) == std::vector<int>{13, 14, 10, 7, 4, 6, 1, 3, 8});
-        CHECK(visit(tree, Traversal::pkl) == std::vector<int>{14, 13, 10, 8, 7, 6, 4, 3, 1});
+        CHECK(visit(tree, Traversal::klp) == Values{8, 3, 1, 6, 4, 7, 10, 14, 13});
+        CHECK(visit(tree, Traversal::kpl) == Values{8, 10, 14, 13, 3, 6, 7, 4, 1});
+        CHECK(visit(tree, Traversal::lkp) == Values{1, 3, 4, 6, 7, 8, 10, 13, 14});
+        CHECK(visit(tree, Traversal::lpk) == Values{1, 4, 7, 6, 3, 13, 14, 10, 8});
+        CHECK(visit(tree, Traversal::plk) == Values{13, 14, 10, 7, 4, 6, 1, 3, 8});
+        CHECK(visit(tree, Traversal::pkl) == Values{14, 13, 10, 8, 7, 6, 4, 3, 1});
         CHECK(threaded(tree) == visit(tree, Traversal::lkp));
         tree.erase(8);
         tree.insert(9);

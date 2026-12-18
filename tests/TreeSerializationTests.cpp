@@ -44,6 +44,36 @@ namespace {
 
 constexpr lab::TextView preorder = "{K}(L)[P]";
 
+// Проверяет все 6 порядков обхода и 6 перестановок скобок.
+void verify_all_formats() {
+    lab::BinarySearchTree<std::int64_t> tree;
+    for (int key : {8, 3, 10, 6, 7, 9}) {
+        tree.insert(key);
+    }
+    const auto original = lab::serialize(tree, preorder);
+    for (const char* parts : {"KLP", "KPL", "LKP", "LPK", "PKL", "PLK"}) {
+        for (const char* brackets : {"([{", "({[", "[({", "[{(", "{([", "{[("}) {
+            std::string format;
+            for (int i = 0; i < 3; ++i) {
+                const char open = brackets[i];
+                format += open;
+                format += parts[i];
+                format += open == '(' ? ')' : open == '[' ? ']' : '}';
+            }
+            const auto text = lab::serialize(tree, format);
+            auto restored = lab::deserialize<std::int64_t>(text, format);
+            CHECK(lab::serialize(restored, preorder) == original);
+            CHECK(restored.size() == 6);
+            using Access = lab::detail::TreeSerializationAccess<std::int64_t, std::less<std::int64_t>>;
+            CHECK(Access::root(restored).GetReferenceCount() == 1);
+            CHECK(Access::left(*Access::root(restored)).GetReferenceCount() == 1);
+            CHECK(restored.erase(8));
+            CHECK(restored.root()->value() == 9);
+            CHECK(tree.root()->value() == 8);
+        }
+    }
+}
+
 // Проверяет сохранение формы при разных обходах.
 void verify_shape_and_formats() {
     lab::BinarySearchTree<std::int64_t> tree;
@@ -173,6 +203,7 @@ void verify_deep_shape() {
 // Запускает тесты чтения и записи дерева.
 int main() {
     return lab::test::run([] {
+        verify_all_formats();
         verify_shape_and_formats();
         verify_codecs();
         verify_invalid_input();

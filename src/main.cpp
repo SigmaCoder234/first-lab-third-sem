@@ -1,19 +1,11 @@
-#include "models/Student.hpp"
-#include "models/Teacher.hpp"
-#include "models/ValueComparators.hpp"
-#include "tree/BinarySearchTree.hpp"
-#include "tree/TextView.hpp"
 #include "tree/TreeAlgorithms.hpp"
 #include "tree/TreeSerialization.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <complex>
-#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
-#include <iterator>
 #include <limits>
 #include <random>
 #include <stdexcept>
@@ -22,253 +14,207 @@
 
 namespace {
 
-template <typename T>
-using Tree = lab::BinarySearchTree<T, lab::ValueComparator<T>>;
-
 using Integer = std::int64_t;
 using Complex = std::complex<double>;
 
-template <typename T>
+template<class T>
+using Tree = lab::BinarySearchTree<T, lab::ValueComparator<T>>;
+
+template<class T>
 constexpr bool is_person = std::is_same_v<T, lab::Student> || std::is_same_v<T, lab::Teacher>;
 
 struct EndOfInput {};
 
-// Показывает приглашение и читает строку.
+// Читает одну строку вместе с пробелами.
 std::string read_line(const char* prompt) {
     std::cout << prompt << '\n';
     std::string line;
-    if (!std::getline(std::cin, line)) {
-        throw EndOfInput{};
-    }
-    // Учитываем файлы с окончаниями строк CRLF и при запуске вне Windows.
-    if (!line.empty() && line.back() == '\r') {
-        line.pop_back();
-    }
+    if (!std::getline(std::cin, line)) throw EndOfInput{};
+    if (!line.empty() && line.back() == '\r') line.pop_back();
     return line;
 }
 
-// Убирает пробелы по краям строки.
-lab::TextView trim(const std::string& text) {
-    constexpr auto whitespace = " \t";
-    const auto first = text.find_first_not_of(whitespace);
-    if (first == std::string::npos) {
-        return {text.data(), 0};
-    }
-    const auto last = text.find_last_not_of(whitespace);
-    return {text.data() + first, last - first + 1};
+// Возвращает часть строки без крайних пробелов и табуляций.
+lab::TextView trim(const std::string& line) {
+    const auto first = line.find_first_not_of(" \t");
+    if (first == std::string::npos) return {};
+    const auto last = line.find_last_not_of(" \t");
+    return lab::TextView(line).substr(first, last - first + 1);
 }
 
-// Читает число выбранного типа.
-template <typename T>
+// Читает одно число. У комплексного числа запрашивает обе части.
+template<class T>
 T read_number(const char* prompt) {
     if constexpr (std::is_same_v<T, Complex>) {
         std::cout << prompt << '\n';
-        const auto real = read_number<double>("Вещественная часть");
-        const auto imaginary = read_number<double>("Мнимая часть");
-        return {real, imaginary};
+        return {read_number<double>("Вещественная часть"), read_number<double>("Мнимая часть")};
     } else {
         const auto line = read_line(prompt);
         if constexpr (std::is_same_v<T, std::uint64_t>) {
-            return lab::detail::parse_number<T>(
-                trim(line), "Введите целое число от 0 до 18446744073709551615.");
+            return lab::detail::parse_number<T>(trim(line), "Введите целое число от 0 до 18446744073709551615.");
         } else {
             return lab::ValueCodec<T>::decode(trim(line));
         }
     }
 }
 
-enum class Input { key, value };
-
-// Читает число, идентификатор или полную запись о человеке.
-template <typename T>
-T read_value(const char* prompt, Input input = Input::key) {
+// Для поиска достаточно ключа. При вставке запрашиваем всю запись.
+template<class T>
+T read_value(const char* prompt, bool full_record = false) {
     if constexpr (is_person<T>) {
         std::cout << prompt << '\n';
-        const auto id = read_number<Integer>(std::is_same_v<T, lab::Student>
+        T person{};
+        person.id = read_number<Integer>(std::is_same_v<T, lab::Student>
             ? "Номер зачётной книжки" : "Табельный номер");
-        if (id <= 0) {
-            throw std::invalid_argument("Идентификатор должен быть положительным.");
+        lab::validate_person_id(person.id);
+        if (full_record) {
+            person.full_name = read_line("ФИО");
+            person.birth_date = read_line("Дата рождения (ГГГГ-ММ-ДД)");
+            if (trim(person.full_name).empty()) throw std::invalid_argument("Введите ФИО.");
+            lab::detail::validate_person(person.id, person.full_name, person.birth_date);
         }
-        if (input == Input::key) {
-            return T{{id, {}, {}}};
-        }
-        const auto name = read_line("ФИО");
-        const auto date = read_line("Дата рождения (ГГГГ-ММ-ДД)");
-        if (trim(name).empty()) {
-            throw std::invalid_argument("Введите ФИО.");
-        }
-        if (date.find('|') != std::string::npos) {
-            throw std::invalid_argument("Введите дату рождения в формате ГГГГ-ММ-ДД.");
-        }
-        lab::detail::validate_person(id, name, date);
-        return T{{id, name, date}};
+        return person;
     } else {
         return read_number<T>(prompt);
     }
 }
 
-// Экранирует управляющие символы в ФИО.
-std::string display_name(const std::string& name) {
-    if (!std::any_of(name.begin(), name.end(), lab::detail::is_ascii_control)) {
-        return name;
-    }
-    std::string quoted;
-    lab::detail::write_quoted_tree_value(quoted, name);
-    return quoted;
-}
-
-// Готовит значение для вывода в консоль.
-template <typename T>
+// Превращает значение в текст для консоли.
+template<class T>
 std::string display(const T& value) {
     if constexpr (is_person<T>) {
-        return std::to_string(value.id) + " | " + display_name(value.full_name) + " | " + value.birth_date;
+        std::string name = value.full_name;
+        for (char ch : value.full_name) {
+            if (lab::detail::is_ascii_control(ch)) {
+                name.clear();
+                lab::detail::write_quoted_tree_value(name, value.full_name);
+                break;
+            }
+        }
+        return std::to_string(value.id) + " | " + name + " | " + value.birth_date;
     } else if constexpr (std::is_same_v<T, Complex>) {
-        return '(' + display(value.real()) + ", " + display(value.imag()) + ')';
+        return "(" + display(value.real()) + ", " + display(value.imag()) + ")";
     } else {
         return lab::ValueCodec<T>::encode(value);
     }
 }
 
-// Печатает значения обычного или прошитого обхода.
-template <typename T>
+// Печатает значения через запятую в выбранном порядке.
+template<class T>
 void print_traversal(const Tree<T>& tree, const char* label,
                      lab::Traversal order = lab::Traversal::lkp, bool threaded = false) {
     std::cout << label << " = ";
-    bool first = true;
-    const auto print = [&first](const T& value) {
-        if (!first) {
-            std::cout << ", ";
-        }
-        std::cout << display(value);
-        first = false;
+    const char* separator = "";
+    auto print = [&](const T& value) {
+        std::cout << separator << display(value);
+        separator = ", ";
     };
-    if (threaded) {
-        tree.for_each_threaded(print);
-    } else {
-        tree.for_each(order, print);
-    }
-    if (first) {
-        std::cout << "(пусто)";
-    }
+    if (tree.empty()) std::cout << "(пусто)";
+    else if (threaded) tree.for_each_threaded(print);
+    else tree.for_each(order, print);
     std::cout << '\n';
 }
 
-// Печатает ветвь дерева с отступами.
-template <typename Node>
-void print_branch(const Node* node, const char* label, std::size_t depth) {
-    if (node == nullptr) {
-        return;
-    }
+// Рисует ветвь с отступом в два пробела на уровень.
+template<class Node>
+void print_branch(const Node* node, const char* label, int depth) {
+    if (!node) return;
     std::cout << std::string(depth * 2, ' ') << label << ": " << display(node->value()) << '\n';
     print_branch(node->left(), "Л", depth + 1);
     print_branch(node->right(), "П", depth + 1);
 }
 
-// Показывает форму небольшого дерева.
-template <typename T>
+// Выводит форму небольшого дерева.
+template<class T>
 void print_shape(const Tree<T>& tree) {
-    constexpr std::size_t max_shape_nodes = 50;
-    if (tree.empty()) {
-        std::cout << "Дерево пусто.\n";
-    } else if (tree.size() > max_shape_nodes) {
-        std::cout << "Форма выводится для деревьев до " << max_shape_nodes
-                  << " узлов. Размер = " << tree.size() << '\n';
-    } else {
-        print_branch(tree.root(), "Корень", 0);
+    if (tree.empty()) std::cout << "Дерево пусто.\n";
+    else if (tree.size() <= 50) print_branch(tree.root(), "Корень", 0);
+    else std::cout << "Форма выводится для деревьев до 50 узлов. Размер = " << tree.size() << '\n';
+}
+
+// Связывает номер пункта с порядком обхода.
+template<class T>
+void choose_traversal(const Tree<T>& tree) {
+    using lab::Traversal;
+    const auto choice = read_number<Integer>(R"(Порядок обхода
+ 1  КЛП
+ 2  КПЛ
+ 3  ЛКП
+ 4  ЛПК
+ 5  ПЛК
+ 6  ПКЛ
+Выберите обход)");
+    switch (choice) {
+        case 1: return print_traversal(tree, "КЛП", Traversal::klp);
+        case 2: return print_traversal(tree, "КПЛ", Traversal::kpl);
+        case 3: return print_traversal(tree, "ЛКП", Traversal::lkp);
+        case 4: return print_traversal(tree, "ЛПК", Traversal::lpk);
+        case 5: return print_traversal(tree, "ПЛК", Traversal::plk);
+        case 6: return print_traversal(tree, "ПКЛ", Traversal::pkl);
+        default: throw std::invalid_argument("Номер обхода должен быть от 1 до 6.");
     }
 }
 
-// Печатает результат операции и размер дерева.
-template <typename T>
-void report_size(const Tree<T>& tree, const char* message) {
-    std::cout << message << " Размер = " << tree.size() << '\n';
+// Выбирает точку на числовом отрезке.
+double random_real(std::mt19937_64& random, double low, double high) {
+    const double part = std::generate_canonical<double, std::numeric_limits<double>::digits>(random);
+    return std::lerp(low, high, part);
 }
 
-// Читает порядок обхода и выводит его результат.
-template <typename T>
-void print_selected_traversal(const Tree<T>& tree) {
-    struct Choice {
-        lab::Traversal order;
-        const char* label;
-    };
-    constexpr Choice choices[]{
-        {lab::Traversal::klp, "КЛП"}, {lab::Traversal::kpl, "КПЛ"}, {lab::Traversal::lkp, "ЛКП"},
-        {lab::Traversal::lpk, "ЛПК"}, {lab::Traversal::plk, "ПЛК"}, {lab::Traversal::pkl, "ПКЛ"},
-    };
-    const auto order = read_number<Integer>("1 КЛП, 2 КПЛ, 3 ЛКП, 4 ЛПК, 5 ПЛК, 6 ПКЛ");
-    if (order < 1 || order > static_cast<Integer>(std::size(choices))) {
-        throw std::invalid_argument("Номер обхода должен быть от 1 до 6.");
-    }
-    const auto& choice = choices[static_cast<std::size_t>(order - 1)];
-    print_traversal(tree, choice.label, choice.order);
-}
-
-// Генерирует вещественное число в диапазоне.
-double random_real(std::mt19937_64& random, double lower, double upper) {
-    const double fraction = std::generate_canonical<double, std::numeric_limits<double>::digits>(random);
-    return std::lerp(lower, upper, fraction);
-}
-
-// Генерирует значение выбранного типа в заданных границах.
-template <typename T>
-T random_value(std::mt19937_64& random, const T& lower, const T& upper) {
+// Создаёт случайное значение выбранного типа.
+template<class T>
+T random_value(std::mt19937_64& random, const T& low, const T& high) {
     if constexpr (is_person<T>) {
-        const auto id = std::uniform_int_distribution<Integer>(lower.id, upper.id)(random);
-        constexpr auto title = std::is_same_v<T, lab::Student>
-            ? "Учебный студент " : "Учебный преподаватель ";
-        constexpr auto date = std::is_same_v<T, lab::Student> ? "2005-01-01" : "1980-01-01";
-        return T{{id, title + std::to_string(id), date}};
-    } else if constexpr (std::is_same_v<T, Integer>) {
-        return std::uniform_int_distribution<Integer>(lower, upper)(random);
-    } else if constexpr (std::is_same_v<T, Complex>) {
-        return {random_real(random, lower.real(), upper.real()),
-                random_real(random, lower.imag(), upper.imag())};
-    } else {
-        return random_real(random, lower, upper);
-    }
-}
-
-// Читает настройки и добавляет случайные значения.
-template <typename T>
-void generate(Tree<T>& tree) {
-    const auto attempts = read_number<std::uint64_t>("Число попыток вставки");
-    const auto seed = read_number<std::uint64_t>("Начальное состояние генератора (seed)");
-    T lower{};
-    T upper{};
-
-    if constexpr (is_person<T>) {
-        if (attempts > static_cast<std::uint64_t>(std::numeric_limits<Integer>::max())) {
-            throw std::invalid_argument("Число попыток превышает диапазон идентификаторов.");
+        const auto id = std::uniform_int_distribution<Integer>(1, high.id)(random);
+        if constexpr (std::is_same_v<T, lab::Student>) {
+            return T{{id, "Учебный студент " + std::to_string(id), "2005-01-01"}};
+        } else {
+            return T{{id, "Учебный преподаватель " + std::to_string(id), "1980-01-01"}};
         }
-        lower.id = 1;
-        upper.id = attempts == 0 ? 1 : static_cast<Integer>(attempts);
-        std::cout << "Попыток = " << attempts << ", seed = " << seed
-                  << ", диапазон идентификаторов [1; " << upper.id << "]\n";
+    } else if constexpr (std::is_same_v<T, Integer>) {
+        return std::uniform_int_distribution<Integer>(low, high)(random);
+    } else if constexpr (std::is_same_v<T, Complex>) {
+        return {random_real(random, low.real(), high.real()), random_real(random, low.imag(), high.imag())};
     } else {
-        lower = read_number<T>("Нижняя граница");
-        upper = read_number<T>("Верхняя граница");
+        return random_real(random, low, high);
+    }
+}
+
+// Заполняет дерево и считает повторы.
+template<class T>
+void generate(Tree<T>& tree) {
+    const auto count = read_number<std::uint64_t>("Число попыток вставки");
+    const auto seed = read_number<std::uint64_t>("Начальное состояние генератора (seed)");
+    T low{}, high{};
+    if constexpr (is_person<T>) {
+        if (count > std::numeric_limits<Integer>::max()) throw std::invalid_argument("Слишком много записей.");
+        high.id = count == 0 ? 1 : static_cast<Integer>(count);
+        std::cout << "Попыток = " << count << ", seed = " << seed
+                  << ", диапазон идентификаторов [1; " << high.id << "]\n";
+    } else {
+        low = read_number<T>("Нижняя граница");
+        high = read_number<T>("Верхняя граница");
         if constexpr (std::is_same_v<T, Complex>) {
-            if (upper.real() < lower.real() || upper.imag() < lower.imag()) {
+            if (high.real() < low.real() || high.imag() < low.imag())
                 throw std::invalid_argument("Проверьте границы каждой компоненты.");
-            }
-        } else if (upper < lower) {
+        } else if (high < low) {
             throw std::invalid_argument("Верхняя граница меньше нижней.");
         }
-        std::cout << "Попыток = " << attempts << ", seed = " << seed << ", диапазон ["
-                  << display(lower) << "; " << display(upper) << "]\n";
+        std::cout << "Попыток = " << count << ", seed = " << seed
+                  << ", диапазон [" << display(low) << "; " << display(high) << "]\n";
     }
 
     std::mt19937_64 random(seed);
     std::uint64_t added = 0;
-    for (std::uint64_t attempt = 0; attempt < attempts; ++attempt) {
-        added += tree.insert(random_value(random, lower, upper));
+    for (std::uint64_t i = 0; i < count; ++i) {
+        if (tree.insert(random_value(random, low, high))) ++added;
     }
-    std::cout << "Добавлено = " << added << ", дубликатов = " << attempts - added
+    std::cout << "Добавлено = " << added << ", дубликатов = " << count - added
               << ". Размер = " << tree.size() << '\n';
 }
 
 // Проверяет конечность результата вещественной или комплексной операции.
-template <typename T>
+template<class T>
 T checked_finite(T value) {
     const Complex parts = value;
     if (!std::isfinite(parts.real()) || !std::isfinite(parts.imag())) {
@@ -278,7 +224,7 @@ T checked_finite(T value) {
 }
 
 // Складывает числа с проверкой переполнения.
-template <typename T>
+template<class T>
 T sum(T left, T right) {
     if constexpr (std::is_same_v<T, Integer>) {
         constexpr auto min = std::numeric_limits<Integer>::min();
@@ -293,7 +239,7 @@ T sum(T left, T right) {
 }
 
 // Умножает числа с проверкой переполнения.
-template <typename T>
+template<class T>
 T product(T left, T right) {
     if constexpr (std::is_same_v<T, Integer>) {
         constexpr auto min = std::numeric_limits<Integer>::min();
@@ -308,55 +254,43 @@ T product(T left, T right) {
     }
 }
 
-// Показывает результат преобразования значений.
-template <typename T>
+// Сдвигает номера людей или вычисляет a * x + b для чисел.
+template<class T>
 void demonstrate_map(const Tree<T>& tree) {
     if constexpr (is_person<T>) {
         const auto offset = read_number<Integer>("Сдвиг идентификатора");
-        const auto mapped = lab::map(tree, [offset](const T& source) {
-            auto value = source;
-            value.id = sum(value.id, offset);
-            if (value.id <= 0) {
-                throw std::invalid_argument("Новый идентификатор должен быть положительным.");
-            }
-            return value;
+        auto mapped = lab::map(tree, [offset](T person) {
+            person.id = sum(person.id, offset);
+            return person;
         });
         print_traversal(mapped, "map");
     } else {
-        const auto factor = read_number<T>("Множитель a для преобразования a * x + b");
-        const auto offset = read_number<T>("Слагаемое b");
-        const auto mapped = lab::map(tree, [&](const T& value) {
-            return sum(product(factor, value), offset);
-        });
+        const T a = read_number<T>("Множитель a для преобразования a * x + b");
+        const T b = read_number<T>("Слагаемое b");
+        auto mapped = lab::map(tree, [a, b](T x) { return sum(product(a, x), b); });
         print_traversal(mapped, "map");
     }
 }
 
-// Показывает значения, попавшие в интервал.
-template <typename T>
+// Отбирает ключи в заданном интервале вместе с границами.
+template<class T>
 void demonstrate_where(const Tree<T>& tree) {
-    const auto lower = read_value<T>("Нижняя граница ключа");
-    const auto upper = read_value<T>("Верхняя граница ключа");
-    const auto& compare = tree.comparator();
-    if (compare(upper, lower)) {
-        throw std::invalid_argument("Верхняя граница ключа меньше нижней.");
-    }
-    const auto filtered = lab::where(tree, [&](const T& value) {
-        return !compare(value, lower) && !compare(upper, value);
-    });
+    const auto low = read_value<T>("Нижняя граница ключа");
+    const auto high = read_value<T>("Верхняя граница ключа");
+    const auto& less = tree.comparator();
+    if (less(high, low)) throw std::invalid_argument("Верхняя граница меньше нижней.");
+    auto filtered = lab::where(tree, [&](const T& x) { return !less(x, low) && !less(high, x); });
     print_traversal(filtered, "where");
 }
 
-// Суммирует числа или считает записи.
-template <typename T>
+// Считает записи или суммирует числа.
+template<class T>
 void demonstrate_reduce(const Tree<T>& tree) {
     if constexpr (is_person<T>) {
-        const auto count = lab::reduce(tree, std::size_t{0}, [](const T&, std::size_t acc) {
-            return acc + 1;
-        });
+        auto count = lab::reduce(tree, std::size_t{0}, [](const T&, std::size_t n) { return n + 1; });
         std::cout << "reduce (число записей) = " << count << '\n';
     } else {
-        const auto total = lab::reduce(tree, T{}, sum<T>);
+        const T total = lab::reduce(tree, T{}, sum<T>);
         std::cout << "reduce = " << display(total) << '\n';
     }
 }
@@ -364,113 +298,91 @@ void demonstrate_reduce(const Tree<T>& tree) {
 // Печатает меню операций дерева.
 void print_menu() {
     std::cout << R"(
- 1  Добавить узел                 9  Показать форму
- 2  Найти узел                   10  Преобразовать (map)
- 3  Удалить узел                 11  Отобрать по интервалу (where)
- 4  Очистить дерево              12  Свернуть (reduce)
- 5  Сгенерировать значения       13  Извлечь поддерево
- 6  Сбалансировать               14  Проверить вхождение поддерева
- 7  Выполнить обход              15  Сохранить дерево в строку
- 8  Выполнить прошитый ЛКП        16  Загрузить дерево из строки
- 0  Выйти                        17  Показать меню
+Команды дерева
+ 1  Добавить узел
+ 2  Найти узел
+ 3  Удалить узел
+ 4  Очистить дерево
+ 5  Сгенерировать значения
+ 6  Сбалансировать
+ 7  Выполнить обход
+ 8  Выполнить прошитый ЛКП
+ 9  Показать форму
+10  Преобразовать (map)
+11  Отобрать по интервалу (where)
+12  Свернуть (reduce)
+13  Извлечь поддерево
+14  Проверить вхождение поддерева
+15  Сохранить дерево в строку
+16  Загрузить дерево из строки
+17  Показать меню
+ 0  Выйти
 )";
 }
 
 constexpr auto format_prompt = "Формат обхода, например {К}(Л)[П]";
 
 // Читает дерево в выбранном формате.
-template <typename T>
+template<class T>
 Tree<T> read_tree(const char* prompt) {
     const auto format = read_line(format_prompt);
     return lab::deserialize<T, lab::ValueComparator<T>>(read_line(prompt), format);
 }
 
-// Хранит текущее дерево и выполняет команды меню.
-template <typename T>
+// Хранит одно дерево до выхода из меню.
+template<class T>
 void run_tree() {
     Tree<T> tree;
     print_menu();
-    for (;;) {
+    while (true) {
         try {
-            switch (read_number<Integer>("Команда (17 — меню)")) {
-            case 0: return;
-            case 1: {
-                const bool added = tree.insert(read_value<T>(
-                    is_person<T> ? "Новая запись" : "Значение", Input::value));
-                report_size(tree, added ? "Узел добавлен." : "Ключ уже существует.");
-                break;
-            }
-            case 2: {
-                const auto* value = tree.find(read_value<T>("Ключ для поиска"));
-                if (value) {
-                    std::cout << "Найдено = " << display(*value) << '\n';
-                } else {
-                    std::cout << "Ключ не найден.\n";
+            const auto command = read_number<Integer>("Команда (17 — меню)");
+            const char* result = nullptr;
+            switch (command) {
+                case 0: return;
+                case 1: {
+                    const T value = read_value<T>(is_person<T> ? "Новая запись" : "Значение", true);
+                    result = tree.insert(value) ? "Узел добавлен." : "Ключ уже существует.";
+                    break;
                 }
-                break;
+                case 2: {
+                    const auto* found = tree.find(read_value<T>("Ключ для поиска"));
+                    if (found) std::cout << "Найдено = " << display(*found) << '\n';
+                    else std::cout << "Ключ не найден.\n";
+                    break;
+                }
+                case 3: {
+                    const bool erased = tree.erase(read_value<T>("Ключ для удаления"));
+                    result = erased ? "Узел удалён." : "Ключ не найден.";
+                    break;
+                }
+                case 4: tree.clear(); result = "Дерево очищено."; break;
+                case 5: generate(tree); break;
+                case 6: tree.rebalance(); result = "Дерево сбалансировано."; break;
+                case 7: choose_traversal(tree); break;
+                case 8: print_traversal(tree, "Прошитый ЛКП", lab::Traversal::lkp, true); break;
+                case 9: print_shape(tree); break;
+                case 10: demonstrate_map(tree); break;
+                case 11: demonstrate_where(tree); break;
+                case 12: demonstrate_reduce(tree); break;
+                case 13: {
+                    auto branch = tree.extract_subtree(read_value<T>("Ключ корня поддерева"));
+                    print_traversal(branch, "Поддерево");
+                    print_shape(branch);
+                    break;
+                }
+                case 14: {
+                    const auto sample = read_tree<T>("Строка поддерева");
+                    std::cout << (tree.contains_subtree(sample)
+                        ? "Образец входит в дерево.\n" : "Образец не входит в дерево.\n");
+                    break;
+                }
+                case 15: std::cout << lab::serialize(tree, read_line(format_prompt)) << '\n'; break;
+                case 16: tree = read_tree<T>("Строка дерева"); result = "Дерево загружено."; break;
+                case 17: print_menu(); break;
+                default: throw std::invalid_argument("Команда должна быть от 0 до 17.");
             }
-            case 3: {
-                const bool erased = tree.erase(read_value<T>("Ключ для удаления"));
-                report_size(tree, erased ? "Узел удалён." : "Ключ не найден.");
-                break;
-            }
-            case 4:
-                tree.clear();
-                report_size(tree, "Дерево очищено.");
-                break;
-            case 5: generate(tree); break;
-            case 6:
-                tree.rebalance();
-                report_size(tree, "Дерево сбалансировано.");
-                break;
-            case 7: print_selected_traversal(tree); break;
-            case 8: print_traversal(tree, "Прошитый ЛКП", lab::Traversal::lkp, /*прошивка=*/true); break;
-            case 9: print_shape(tree); break;
-            case 10: demonstrate_map(tree); break;
-            case 11: demonstrate_where(tree); break;
-            case 12: demonstrate_reduce(tree); break;
-            case 13: {
-                const auto branch = tree.extract_subtree(read_value<T>("Ключ корня поддерева"));
-                print_traversal(branch, "Поддерево");
-                print_shape(branch);
-                break;
-            }
-            case 14: {
-                const auto sample = read_tree<T>("Строка поддерева");
-                std::cout << (tree.contains_subtree(sample)
-                    ? "Образец входит в дерево.\n" : "Образец не входит в дерево.\n");
-                break;
-            }
-            case 15: std::cout << lab::serialize(tree, read_line(format_prompt)) << '\n'; break;
-            case 16:
-                tree = read_tree<T>("Строка дерева");
-                report_size(tree, "Дерево загружено.");
-                break;
-            case 17: print_menu(); break;
-            default: throw std::invalid_argument("Команда должна быть от 0 до 17.");
-            }
-        } catch (const std::exception& error) {
-            std::cout << "Ошибка ввода: " << error.what() << '\n';
-        }
-    }
-}
-
-// Предлагает выбрать тип значений.
-void select_type() {
-    for (;;) {
-        try {
-            switch (read_number<Integer>(
-                "Тип значений: 1 целые, 2 вещественные, 3 комплексные, "
-                "4 студенты, 5 преподаватели. 0 — выход.")) {
-            case 0: return;
-            case 1: return run_tree<Integer>();
-            case 2: return run_tree<double>();
-            case 3: return run_tree<Complex>();
-            case 4: return run_tree<lab::Student>();
-            case 5: return run_tree<lab::Teacher>();
-            default:
-                throw std::invalid_argument("Выберите номер типа от 1 до 5.");
-            }
+            if (result) std::cout << result << " Размер = " << tree.size() << '\n';
         } catch (const std::exception& error) {
             std::cout << "Ошибка ввода: " << error.what() << '\n';
         }
@@ -479,16 +391,36 @@ void select_type() {
 
 } // namespace
 
-// Запускает консольное приложение.
+// Выбирает тип данных и запускает меню. Конец ввода завершает программу.
 int main() {
 #ifdef _WIN32
-    // Включает UTF-8 для кириллицы в консоли Windows.
     std::system("chcp 65001 < nul > nul 2>&1");
 #endif
     std::cout << "Бинарное дерево поиска\n";
-    try {
-        select_type();
-    } catch (const EndOfInput&) {
-        // Поток может закончиться в любом поле текущей команды.
+    while (true) {
+        try {
+            const auto type = read_number<Integer>(R"(Тип значений
+ 1  Целые
+ 2  Вещественные
+ 3  Комплексные
+ 4  Студенты
+ 5  Преподаватели
+ 0  Выход
+Выберите тип)");
+            switch (type) {
+                case 0: return 0;
+                case 1: run_tree<Integer>(); break;
+                case 2: run_tree<double>(); break;
+                case 3: run_tree<Complex>(); break;
+                case 4: run_tree<lab::Student>(); break;
+                case 5: run_tree<lab::Teacher>(); break;
+                default: throw std::invalid_argument("Выберите номер типа от 1 до 5.");
+            }
+            return 0;
+        } catch (const EndOfInput&) {
+            return 0;
+        } catch (const std::exception& error) {
+            std::cout << "Ошибка ввода: " << error.what() << '\n';
+        }
     }
 }

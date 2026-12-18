@@ -2,8 +2,6 @@
 #include "tree/BinarySearchTree.hpp"
 
 #include <random>
-#include <set>
-#include <vector>
 
 using lab::BinarySearchTree;
 using lab::Traversal;
@@ -46,22 +44,33 @@ int main() {
         CHECK(tree.erase(1));
         CHECK(tree.empty());
 
-        std::set<int> expected;
+        // Независимый эталон для всех ключей от -100 до 100.
+        bool present[201]{};
+        std::size_t count = 0;
         std::mt19937 generator(3107);
         std::uniform_int_distribution<int> keys(-100, 100);
         for (int step = 0; step < 3000; ++step) {
             const int key = keys(generator);
+            bool& exists = present[key + 100];
             if (step % 3 == 0) {
-                CHECK(tree.erase(key) == (expected.erase(key) == 1));
+                CHECK(tree.erase(key) == exists);
+                if (exists) --count;
+                exists = false;
             } else {
-                CHECK(tree.insert(key) == expected.insert(key).second);
+                CHECK(tree.insert(key) == !exists);
+                if (!exists) ++count;
+                exists = true;
             }
-            CHECK(tree.size() == expected.size());
-            CHECK((tree.find(key) != nullptr) == expected.contains(key));
+            CHECK(tree.size() == count);
+            CHECK((tree.find(key) != nullptr) == exists);
             if (step % 29 == 0) {
-                std::vector<int> actual;
-                tree.for_each(Traversal::lkp, [&](int value) { actual.push_back(value); });
-                CHECK(actual == std::vector<int>(expected.begin(), expected.end()));
+                int next = 0;
+                tree.for_each(Traversal::lkp, [&](int value) {
+                    while (next < 201 && !present[next]) ++next;
+                    CHECK(next < 201 && value == next - 100);
+                    ++next;
+                });
+                while (next < 201) CHECK(!present[next++]);
             }
         }
     });

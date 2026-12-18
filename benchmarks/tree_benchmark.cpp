@@ -1,6 +1,6 @@
 #include "tree/BinarySearchTree.hpp"
+#include "tree/Buffer.hpp"
 
-#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
@@ -15,7 +15,6 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace {
 
@@ -35,7 +34,7 @@ constexpr const char* help =
     "Default seed: 42. Default repeats: 1. CSV goes to stdout by default.\n";
 
 struct Options {
-    std::vector<Count> sizes{10'000, 100'000, 1'000'000, 10'000'000, max_size};
+    lab::Buffer<Count> sizes{10'000, 100'000, 1'000'000, 10'000'000, max_size};
     Count samples = 100'000;
     Count seed = 42;
     Count repeats = 1;
@@ -64,8 +63,8 @@ Count parse_count(const std::string& value, const std::string& option) {
 }
 
 // Разбирает список размеров деревьев.
-std::vector<Count> parse_sizes(const std::string& value) {
-    std::vector<Count> sizes;
+lab::Buffer<Count> parse_sizes(const std::string& value) {
+    lab::Buffer<Count> sizes;
     std::size_t start = 0;
     for (;;) {
         const auto separator = value.find(',', start);
@@ -73,10 +72,10 @@ std::vector<Count> parse_sizes(const std::string& value) {
         if (size == 0 || size > max_size) {
             throw std::invalid_argument("sizes must be between 1 and 100000000");
         }
-        if (std::ranges::find(sizes, size) != sizes.end()) {
-            throw std::invalid_argument("--sizes contains a duplicate size");
+        for (Count previous : sizes) {
+            if (previous == size) throw std::invalid_argument("--sizes contains a duplicate size");
         }
-        sizes.push_back(size);
+        sizes.push(size);
         if (separator == std::string::npos) {
             return sizes;
         }
@@ -131,16 +130,17 @@ Count insert_medians(Tree& tree, Key begin, Key end) {
 }
 
 // Формирует воспроизводимую выборку ключей.
-std::vector<Key> sample_keys(Count size, const Options& options) {
+lab::Buffer<Key> sample_keys(Count size, const Options& options) {
     // Берём по ключу из непересекающихся интервалов и перемешиваем выборку.
-    const Count count = std::min(options.samples, std::max(Count{1}, size / 10));
+    const Count tenth = size < 10 ? 1 : size / 10;
+    const Count count = tenth < options.samples ? tenth : options.samples;
     std::mt19937_64 random(options.seed);
-    std::vector<Key> keys;
+    lab::Buffer<Key> keys;
     keys.reserve(count);
     for (Count index = 0; index < count; ++index) {
         const Count begin = index * size / count;
         const Count end = (index + 1) * size / count;
-        keys.push_back(static_cast<Key>(begin + random() % (end - begin)));
+        keys.push(static_cast<Key>(begin + random() % (end - begin)));
     }
     for (Count remaining = count; remaining > 1; --remaining) {
         std::swap(keys[remaining - 1], keys[random() % remaining]);
@@ -289,8 +289,10 @@ void run_series(Count size, Count repeat, const Options& options, CsvResults& re
         erased += tree.erase(key);
     }
     const auto erase_elapsed = Clock::now() - erase_start;
-    if (erased != sample_count || tree.size() != size - sample_count
-        || std::ranges::any_of(keys, [&](Key key) { return tree.find(key) != nullptr; })) {
+    for (const Key key : keys) {
+        if (tree.find(key)) throw std::runtime_error("erased key still present");
+    }
+    if (erased != sample_count || tree.size() != size - sample_count) {
         throw std::runtime_error("erase left an unexpected set of keys");
     }
 

@@ -2,6 +2,7 @@
 
 #include "models/ValueComparators.hpp"
 #include "tree/BinarySearchTree.hpp"
+#include "tree/Buffer.hpp"
 #include "tree/TextView.hpp"
 
 #include <charconv>
@@ -16,12 +17,10 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace lab {
 
-template<class T>
-struct ValueCodec;
+template<class T> struct ValueCodec;
 
 namespace detail {
 
@@ -170,351 +169,261 @@ concept TreeTextValue = requires(const T& value, TextView text) {
     requires std::is_same_v<decltype(ValueCodec<T>::decode(text)), T>;
 };
 
-enum class TreeTextPart { value, left, right };
-
-struct TreeTextGroup {
-    TreeTextPart part{};
-    char opening{};
-    char closing{};
+// Каждая группа задаёт одну часть узла и свою пару скобок.
+struct Group {
+    char open;
+    char part;
+    char close;
 };
 
-inline constexpr std::size_t tree_text_group_count = 3;
-
-struct TreeTextFormat {
-    TreeTextGroup groups[tree_text_group_count]{};
-};
-
-// Распознаёт обозначение корня или ветви.
-inline TreeTextPart read_tree_text_part(TextView& format) {
-    struct Tag {
-        TreeTextPart part;
-        TextView spellings[2];
-    };
-    // В каждой записи указаны латинская буква и кириллическая буква в UTF-8.
-    constexpr Tag tags[]{
-        {TreeTextPart::value, {"K", "\xD0\x9A"}},
-        {TreeTextPart::left, {"L", "\xD0\x9B"}},
-        {TreeTextPart::right, {"P", "\xD0\x9F"}},
-    };
+// Принимает кириллические и латинские буквы.
+inline char read_part(TextView& text) {
+    struct Tag { TextView spelling; char part; };
+    constexpr Tag tags[]{{"К", 'K'}, {"Л", 'L'}, {"П", 'P'}, {"K", 'K'}, {"L", 'L'}, {"P", 'P'}};
     for (const auto& tag : tags) {
-        for (const auto spelling : tag.spellings) {
-            if (format.starts_with(spelling)) {
-                format.remove_prefix(spelling.size());
-                return tag.part;
-            }
+        if (text.starts_with(tag.spelling)) {
+            text.remove_prefix(tag.spelling.size());
+            return tag.part;
         }
     }
-    throw std::invalid_argument("Expected a K, L or P format tag");
+    throw std::invalid_argument("Expected K, L or P");
 }
 
-// Проверяет и разбирает формат обхода.
-inline TreeTextFormat read_tree_text_format(TextView format) {
-    constexpr TextView openings = "([{";
-    constexpr TextView closings = ")]}";
-    bool used_brackets[tree_text_group_count]{};
-    bool used_parts[tree_text_group_count]{};
-    TreeTextFormat result;
-    for (auto& group : result.groups) {
-        const auto bracket = format.empty() ? TextView::npos : openings.find(format.front());
-        if (bracket == TextView::npos || used_brackets[bracket]) {
-            throw std::invalid_argument("Expected a distinct opening bracket for each format group");
+// Разбирает три группы, например {К}(Л)[П].
+inline Buffer<Group> read_format(TextView text) {
+    Buffer<Group> groups;
+    TextView openings = "([{";
+    TextView closings = ")]}";
+    for (int i = 0; i < 3; ++i) {
+        const auto index = text.empty() ? TextView::npos : openings.find(text.front());
+        if (index == TextView::npos) {
+            throw std::invalid_argument("Expected an opening bracket");
         }
-        used_brackets[bracket] = true;
-        format.remove_prefix(1);
-        const auto part = read_tree_text_part(format);
-        const auto part_index = static_cast<std::size_t>(part);
-        if (used_parts[part_index]) {
-            throw std::invalid_argument("Repeated format tag");
+        text.remove_prefix(1);
+        const char part = read_part(text);
+        if (text.empty() || text.front() != closings[index]) {
+            throw std::invalid_argument("Mismatched brackets");
         }
-        used_parts[part_index] = true;
-        if (format.empty() || format.front() != closings[bracket]) {
-            throw std::invalid_argument("Expected matching closing bracket in format");
+        text.remove_prefix(1);
+        for (const auto& group : groups) {
+            if (group.open == openings[index] || group.part == part) {
+                throw std::invalid_argument("Repeated bracket or part");
+            }
         }
-        format.remove_prefix(1);
-        group = {part, openings[bracket], closings[bracket]};
+        groups.push({openings[index], part, closings[index]});
     }
-    if (!format.empty()) {
-        throw std::invalid_argument("Unexpected data after format groups");
-    }
-    return result;
+    if (!text.empty()) throw std::invalid_argument("Unexpected data after format");
+    return groups;
 }
 
 // Распознаёт управляющий символ ASCII.
 inline bool is_ascii_control(char character) noexcept {
     const auto byte = static_cast<unsigned char>(character);
-    return byte < 0x20 || byte == 0x7F;
+    return byte < 32 || byte == 127;
 }
 
-// Записывает значение в кавычках с экранированием.
+// Для записи и чтения используем одну таблицу замен.
+inline constexpr TextView special = "\"\\\n\r\t\b\f";
+inline constexpr TextView escapes = "\"\\nrtbf";
+
+// Берёт строку в кавычки и заменяет специальные символы.
 inline void write_quoted_tree_value(std::string& output, TextView value) {
-    constexpr char hex_digits[] = "0123456789ABCDEF";
+    constexpr auto hex = "0123456789ABCDEF";
     output += '"';
-    for (const char character : value) {
-        switch (character) {
-        case '"': output += "\\\""; break;
-        case '\\': output += "\\\\"; break;
-        case '\n': output += "\\n"; break;
-        case '\r': output += "\\r"; break;
-        case '\t': output += "\\t"; break;
-        case '\b': output += "\\b"; break;
-        case '\f': output += "\\f"; break;
-        default:
-            if (is_ascii_control(character)) {
-                const auto byte = static_cast<unsigned char>(character);
-                output += "\\x";
-                output += hex_digits[byte >> 4];
-                output += hex_digits[byte & 0x0F];
-            } else {
-                output += character;
-            }
+    for (char ch : value) {
+        const auto index = special.find(ch);
+        if (index != TextView::npos) {
+            output += '\\';
+            output += escapes[index];
+        } else if (is_ascii_control(ch)) {
+            const auto byte = static_cast<unsigned char>(ch);
+            output += "\\x";
+            output += hex[byte / 16];
+            output += hex[byte % 16];
+        } else {
+            output += ch;
         }
     }
     output += '"';
 }
 
+// Читает строку слева направо. В rest_ остаётся непрочитанная часть.
 class TreeTextReader {
-public:
-    // Сохраняет входную строку для разбора.
-    explicit TreeTextReader(TextView input) : remaining_(input) {}
+    TextView rest_;
 
-    // Проверяет, закончилась ли строка.
-    bool at_end() const noexcept { return remaining_.empty(); }
+    // Снимает очередной байт со входа.
+    char take() {
+        if (rest_.empty()) throw std::invalid_argument("Unexpected end of tree text");
+        const char ch = rest_.front();
+        rest_.remove_prefix(1);
+        return ch;
+    }
 
-    // Пропускает символ, если он следующий.
-    bool consume(char character) noexcept {
-        if (at_end() || remaining_.front() != character) {
-            return false;
+    // Переводит одну шестнадцатеричную цифру в число.
+    int hex_digit() {
+        const char ch = take();
+        if (ch >= '0' && ch <= '9') return ch - '0';
+        if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+        if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+        throw std::invalid_argument("Invalid hexadecimal digit");
+    }
+
+    // Восстанавливает символ после обратной косой черты.
+    char read_escape() {
+        const char ch = take();
+        if (ch == 'x') {
+            const int high = hex_digit();
+            return static_cast<char>(high * 16 + hex_digit());
         }
-        remaining_.remove_prefix(1);
+        const auto index = escapes.find(ch);
+        if (index == TextView::npos) throw std::invalid_argument("Unknown escape");
+        return special[index];
+    }
+
+public:
+    // Запоминает входную строку.
+    explicit TreeTextReader(TextView text) : rest_(text) {}
+
+    // Пропускает символ только при совпадении.
+    bool consume(char ch) {
+        if (rest_.empty() || rest_.front() != ch) return false;
+        rest_.remove_prefix(1);
         return true;
     }
 
-    // Требует указанный символ во входе.
-    void expect(char character) {
-        if (!consume(character)) {
-            throw std::invalid_argument(std::string("Expected '") + character + "' in tree text");
-        }
+    // Проверяет обязательную скобку или кавычку.
+    void expect(char ch) {
+        if (!consume(ch)) throw std::invalid_argument(std::string("Expected '") + ch + "'");
     }
 
-    // Читает значение в кавычках.
+    // Читает одно значение между кавычками.
     std::string read_value() {
         expect('"');
         std::string value;
         while (!consume('"')) {
-            const auto character = read_character();
-            if (is_ascii_control(character)) {
-                throw std::invalid_argument("Unescaped control character in tree value");
-            }
-            value += character == '\\' ? read_escape() : character;
+            const char ch = take();
+            if (is_ascii_control(ch)) throw std::invalid_argument("Unescaped control character");
+            value += ch == '\\' ? read_escape() : ch;
         }
         return value;
     }
 
-private:
-    // Читает один символ из строки.
-    char read_character() {
-        if (at_end()) {
-            throw std::invalid_argument("Unterminated quoted tree value");
-        }
-        const auto character = remaining_.front();
-        remaining_.remove_prefix(1);
-        return character;
+    // Отклоняет лишний текст после дерева.
+    void check_end() const {
+        if (!rest_.empty()) throw std::invalid_argument("Unexpected data after tree");
     }
-
-    // Читает одну шестнадцатеричную цифру.
-    unsigned read_hex_digit() {
-        const auto character = read_character();
-        if (character >= '0' && character <= '9') {
-            return static_cast<unsigned>(character - '0');
-        }
-        if (character >= 'a' && character <= 'f') {
-            return static_cast<unsigned>(character - 'a') + 10;
-        }
-        if (character >= 'A' && character <= 'F') {
-            return static_cast<unsigned>(character - 'A') + 10;
-        }
-        throw std::invalid_argument("Invalid hexadecimal escape in tree value");
-    }
-
-    // Восстанавливает экранированный символ.
-    char read_escape() {
-        switch (const auto character = read_character()) {
-        case '"':
-        case '\\': return character;
-        case 'n': return '\n';
-        case 'r': return '\r';
-        case 't': return '\t';
-        case 'b': return '\b';
-        case 'f': return '\f';
-        case 'x': {
-            const auto high = read_hex_digit();
-            const auto low = read_hex_digit();
-            return static_cast<char>((high << 4) | low);
-        }
-        default: throw std::invalid_argument("Unknown escape in tree value");
-        }
-    }
-
-    TextView remaining_;
 };
 
-inline constexpr auto no_text_node = std::numeric_limits<std::size_t>::max();
-
-struct ParsedTreeNode {
+// Строка таблицы описывает узел, его родителя и сторону прикрепления.
+struct Row {
+    std::size_t parent;
+    char side;
     std::string value;
-    std::size_t left = no_text_node;
-    std::size_t right = no_text_node;
+    std::size_t next = 0;
 };
 
-// Разбирает форму дерева и текст значений.
-inline std::vector<ParsedTreeNode> read_tree_text(TextView input, const TreeTextFormat& format) {
-    struct Frame {
-        std::size_t node;
-        std::size_t next_group = 0;
-        char closing = '\0';
-    };
+// Разбирает форму. Даже если значение родителя записано последним, его строка уже есть.
+inline Buffer<Row> read_rows(TextView text, const Buffer<Group>& format) {
+    TreeTextReader reader(text);
+    if (reader.consume('#')) {
+        reader.check_end();
+        return {};
+    }
 
-    TreeTextReader reader(input);
-    std::vector<ParsedTreeNode> nodes;
-    std::vector<Frame> pending;
-    // Начинает чтение дочерней ветви.
-    const auto read_branch = [&](char closing) {
-        if (reader.consume('#')) {
-            if (closing != '\0') {
-                reader.expect(closing);
-            }
-            return no_text_node;
-        }
-        const auto index = nodes.size();
-        nodes.emplace_back();
-        pending.push_back({index, 0, closing});
-        return index;
-    };
-
-    read_branch('\0');
-    while (!pending.empty()) {
-        auto& frame = pending.back();
-        if (frame.next_group == tree_text_group_count) {
-            if (frame.closing != '\0') {
-                reader.expect(frame.closing);
-            }
-            pending.pop_back();
+    Buffer<Row> rows{{0, 'K', {}}};
+    std::size_t current = 0;
+    while (true) {
+        auto& row = rows[current];
+        // Закрываем предыдущую группу после значения или возврата из ветви.
+        if (row.next > 0) reader.expect(format[row.next - 1].close);
+        if (row.next == format.size()) {
+            if (current == 0) break;
+            current = row.parent;
             continue;
         }
 
-        const auto index = frame.node;
-        const auto& group = format.groups[frame.next_group++];
-        reader.expect(group.opening);
-        switch (group.part) {
-        case TreeTextPart::value:
-            nodes[index].value = reader.read_value();
-            reader.expect(group.closing);
-            break;
-        case TreeTextPart::left: {
-            const auto child = read_branch(group.closing);
-            nodes[index].left = child;
-            break;
-        }
-        case TreeTextPart::right: {
-            const auto child = read_branch(group.closing);
-            nodes[index].right = child;
-            break;
-        }
+        const Group group = format[row.next++];
+        reader.expect(group.open);
+        if (group.part == 'K') {
+            row.value = reader.read_value();
+        } else if (!reader.consume('#')) {
+            rows.push({current, group.part, {}});
+            current = rows.size() - 1;
         }
     }
-    if (!reader.at_end()) {
-        throw std::invalid_argument("Unexpected data after tree");
-    }
-    return nodes;
+    reader.check_end();
+    return rows;
+}
+
+// Строго возрастающий ЛКП проверяет порядок относительно всех предков.
+template<class T, class Compare>
+void check_order(const BinarySearchTree<T, Compare>& tree) {
+    const T* previous = nullptr;
+    tree.for_each(Traversal::lkp, [&](const T& value) {
+        if (previous && !std::invoke(tree.comparator(), *previous, value)) {
+            throw std::invalid_argument("Duplicate key or invalid tree order");
+        }
+        previous = &value;
+    });
 }
 
 } // namespace detail
 
-// Записывает значения и форму дерева.
+// Записывает дерево в строку. Стек хранит узлы, к которым нужно вернуться.
 template<detail::TreeTextValue T, class Compare>
 std::string serialize(const BinarySearchTree<T, Compare>& tree, TextView format) {
-    const auto text_format = detail::read_tree_text_format(format);
-    if (tree.root() == nullptr) {
-        return "#";
-    }
+    const auto groups = detail::read_format(format);
+    if (tree.empty()) return "#";
 
-    using Node = typename BinarySearchTree<T, Compare>::Node;
     struct Frame {
-        const Node* node;
-        std::size_t next_group = 0;
-        char closing = '\0';
+        const typename BinarySearchTree<T, Compare>::Node* node;
+        std::size_t next = 0;
     };
-
+    Buffer<Frame> stack{{tree.root()}};
     std::string output;
-    std::vector<Frame> pending{{tree.root()}};
-    while (!pending.empty()) {
-        auto& frame = pending.back();
-        if (frame.next_group == detail::tree_text_group_count) {
-            if (frame.closing != '\0') {
-                output += frame.closing;
-            }
-            pending.pop_back();
+    while (!stack.empty()) {
+        auto& frame = stack.back();
+        if (frame.next > 0) output += groups[frame.next - 1].close;
+        if (frame.next == groups.size()) {
+            stack.pop();
             continue;
         }
 
-        const auto& group = text_format.groups[frame.next_group++];
-        output += group.opening;
-        if (group.part == detail::TreeTextPart::value) {
+        const auto group = groups[frame.next++];
+        output += group.open;
+        if (group.part == 'K') {
             detail::write_quoted_tree_value(output, ValueCodec<T>::encode(frame.node->value()));
-            output += group.closing;
         } else {
-            const auto* child = group.part == detail::TreeTextPart::left ? frame.node->left() : frame.node->right();
-            if (child == nullptr) {
-                output += '#';
-                output += group.closing;
-            } else {
-                pending.push_back({child, 0, group.closing});
-            }
+            const auto* child = group.part == 'L' ? frame.node->left() : frame.node->right();
+            if (child) stack.push({child});
+            else output += '#';
         }
     }
     return output;
 }
 
-// Восстанавливает дерево и проверяет порядок ключей.
+// Строит дерево по таблице родителей и проверяет порядок перед возвратом.
 template<detail::TreeTextValue T, class Compare = std::less<T>>
 BinarySearchTree<T, Compare> deserialize(TextView data, TextView format, Compare compare = {}) {
     using Access = detail::TreeSerializationAccess<T, Compare>;
-    using Node = typename Access::Node;
-    struct Frame {
-        std::size_t index;
-        UnqPtr<Node>* edge;
-        const Node* lower;
-        const Node* upper;
-    };
-
-    const auto nodes = detail::read_tree_text(data, detail::read_tree_text_format(format));
+    const auto rows = detail::read_rows(data, detail::read_format(format));
     BinarySearchTree<T, Compare> tree(std::move(compare));
-    if (nodes.empty()) {
-        return tree;
-    }
-
-    // В строке ветвь может идти перед значением. Собираем узлы от корня после разбора.
-    std::vector<Frame> pending{{0, &Access::root(tree), nullptr, nullptr}};
-    while (!pending.empty()) {
-        const auto frame = pending.back();
-        pending.pop_back();
-        const auto& parsed = nodes[frame.index];
-        auto value = ValueCodec<T>::decode(parsed.value);
-        if ((frame.lower && !std::invoke(tree.comparator(), frame.lower->value(), value)) ||
-            (frame.upper && !std::invoke(tree.comparator(), value, frame.upper->value()))) {
-            throw std::invalid_argument("Tree key is duplicated or violates the ordering of an ancestor");
+    // Таблица и дерево временно владеют одними узлами.
+    Buffer<ShrdPtr<typename Access::Node>> nodes;
+    nodes.reserve(rows.size());
+    for (const auto& row : rows) {
+        nodes.push(Access::make_node(ValueCodec<T>::decode(row.value)));
+        const auto& node = nodes.back();
+        if (row.side == 'K') {
+            Access::root(tree) = node;
+        } else {
+            auto& parent = *nodes[row.parent];
+            if (row.side == 'L') Access::left(parent) = node;
+            else Access::right(parent) = node;
         }
-
-        *frame.edge = Access::make_node(std::move(value));
-        auto& node = **frame.edge;
         Access::note_insertion(tree);
-        if (parsed.right != detail::no_text_node) {
-            pending.push_back({parsed.right, &Access::right(node), &node, frame.upper});
-        }
-        if (parsed.left != detail::no_text_node) {
-            pending.push_back({parsed.left, &Access::left(node), frame.lower, &node});
-        }
     }
+    detail::check_order(tree);
     return tree;
 }
 

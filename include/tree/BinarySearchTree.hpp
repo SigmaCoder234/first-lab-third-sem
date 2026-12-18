@@ -1,6 +1,7 @@
 #pragma once
 
-#include "smart_ptr/UnqPtr.hpp"
+#include "smart_ptr/ShrdPtr.hpp"
+#include "tree/Buffer.hpp"
 
 #include <cmath>
 #include <complex>
@@ -10,7 +11,6 @@
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace lab {
 
@@ -47,6 +47,11 @@ public:
         // Создаёт узел с заданным значением.
         explicit Node(T value) : value_(std::move(value)) {}
 
+        // Запрещает поверхностное копирование дочерних связей.
+        Node(const Node&) = delete;
+        // Запрещает подмену ветвей присваиванием узла.
+        Node& operator=(const Node&) = delete;
+
         // Возвращает значение узла.
         const T& value() const noexcept { return value_; }
         // Возвращает левого потомка.
@@ -59,8 +64,9 @@ public:
         friend struct detail::TreeSerializationAccess<T, Compare>;
 
         T value_;
-        UnqPtr<Node> left_;
-        UnqPtr<Node> right_;
+        ShrdPtr<Node> left_;
+        ShrdPtr<Node> right_;
+        // Прошивка не владеет узлом, иначе возникнет цикл с дочерней связью.
         mutable const Node* successor_ = nullptr;
     };
 
@@ -118,7 +124,7 @@ public:
         if (*position) {
             return false;
         }
-        *position = MakeUnq<Node>(std::move(value));
+        *position = MakeShrd<Node>(std::move(value));
         ++size_;
         invalidate_threads();
         return true;
@@ -242,10 +248,14 @@ public:
         }
 
         const Node* candidate = find_position(root_, pattern.root()->value())->Get();
-        std::vector<std::pair<const Node*, const Node*>> pending{{candidate, pattern.root()}};
+        struct Match {
+            const Node* left;
+            const Node* right;
+        };
+        Buffer<Match> pending{{candidate, pattern.root()}};
         while (!pending.empty()) {
             const auto [left, right] = pending.back();
-            pending.pop_back();
+            pending.pop();
             if (!left || !right) {
                 if (left != right) {
                     return false;
@@ -255,8 +265,8 @@ public:
             if (left->value() != right->value()) {
                 return false;
             }
-            pending.emplace_back(left->left(), right->left());
-            pending.emplace_back(left->right(), right->right());
+            pending.push({left->left(), right->left()});
+            pending.push({left->right(), right->right()});
         }
         return true;
     }
@@ -326,11 +336,11 @@ private:
             const Node* node;
             std::size_t next = 0;
         };
-        std::vector<Frame> stack{{root()}};
+        Buffer<Frame> stack{{root()}};
         while (!stack.empty()) {
             auto& frame = stack.back();
             if (frame.next == std::size(steps.order)) {
-                stack.pop_back();
+                stack.pop();
                 continue;
             }
             const Step step = steps.order[frame.next++];
@@ -339,7 +349,7 @@ private:
             } else {
                 const Node* child = step == Step::left ? frame.node->left() : frame.node->right();
                 if (child) {
-                    stack.push_back({child});
+                    stack.push({child});
                 }
             }
         }
@@ -350,18 +360,22 @@ private:
         if (!source) {
             return;
         }
-        std::vector<std::pair<const Node*, UnqPtr<Node>*>> pending{{source, &root_}};
+        struct CopyTask {
+            const Node* original;
+            ShrdPtr<Node>* position;
+        };
+        Buffer<CopyTask> pending{{source, &root_}};
         while (!pending.empty()) {
             const auto [original, position] = pending.back();
-            pending.pop_back();
-            *position = MakeUnq<Node>(original->value());
+            pending.pop();
+            *position = MakeShrd<Node>(original->value());
             ++size_;
             auto& copy = **position;
             if (original->right()) {
-                pending.emplace_back(original->right(), &copy.right_);
+                pending.push({original->right(), &copy.right_});
             }
             if (original->left()) {
-                pending.emplace_back(original->left(), &copy.left_);
+                pending.push({original->left(), &copy.left_});
             }
         }
     }
@@ -377,7 +391,7 @@ private:
     }
 
     // Поднимает левого потомка правым поворотом.
-    static void rotate_right(UnqPtr<Node>& position) noexcept {
+    static void rotate_right(ShrdPtr<Node>& position) noexcept {
         auto parent = std::move(position);
         auto pivot = std::move(parent->left_);
         parent->left_ = std::move(pivot->right_);
@@ -386,7 +400,7 @@ private:
     }
 
     // Поднимает правого потомка левым поворотом.
-    static void rotate_left(UnqPtr<Node>& position) noexcept {
+    static void rotate_left(ShrdPtr<Node>& position) noexcept {
         auto parent = std::move(position);
         auto pivot = std::move(parent->right_);
         parent->right_ = std::move(pivot->left_);
@@ -427,7 +441,7 @@ private:
     }
 
     [[no_unique_address]] Compare compare_;
-    UnqPtr<Node> root_;
+    ShrdPtr<Node> root_;
     std::size_t size_ = 0;
     mutable const Node* first_threaded_ = nullptr;
     mutable bool threads_valid_ = false;
@@ -441,17 +455,17 @@ struct TreeSerializationAccess {
     using Node = typename Tree::Node;
 
     // Проверяет значение и создаёт узел.
-    static UnqPtr<Node> make_node(T value) {
+    static ShrdPtr<Node> make_node(T value) {
         Tree::validate_key(value);
-        return MakeUnq<Node>(std::move(value));
+        return MakeShrd<Node>(std::move(value));
     }
 
     // Даёт доступ к связи с корнем при чтении.
-    static UnqPtr<Node>& root(Tree& tree) { return tree.root_; }
+    static ShrdPtr<Node>& root(Tree& tree) { return tree.root_; }
     // Даёт доступ к связи с левым потомком.
-    static UnqPtr<Node>& left(Node& node) { return node.left_; }
+    static ShrdPtr<Node>& left(Node& node) { return node.left_; }
     // Даёт доступ к связи с правым потомком.
-    static UnqPtr<Node>& right(Node& node) { return node.right_; }
+    static ShrdPtr<Node>& right(Node& node) { return node.right_; }
     // Учитывает узел, созданный при чтении.
     static void note_insertion(Tree& tree) { ++tree.size_; }
 };
