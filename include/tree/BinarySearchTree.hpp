@@ -17,29 +17,13 @@ namespace lab {
 enum class Traversal { klp, kpl, lkp, lpk, plk, pkl };
 
 namespace detail {
+// Даёт доступ к узлам при восстановлении дерева из строки.
 template<class T, class Compare>
 struct TreeSerializationAccess;
-
-template<class T>
-constexpr bool can_move = std::is_nothrow_destructible_v<T> && std::is_convertible_v<T, T>;
-
-template<class T>
-constexpr bool can_copy = can_move<T> && std::is_convertible_v<T&, T>
-    && std::is_convertible_v<const T&, T> && std::is_convertible_v<const T, T>;
-
-template<class T>
-concept BooleanResult = std::is_convertible_v<T, bool> && requires(T&& value) {
-    requires std::is_convertible_v<decltype(!std::forward<T>(value)), bool>;
-};
-
-template<class Function, class... Args>
-concept BooleanFunction = std::is_invocable_v<Function, Args...>
-    && BooleanResult<std::invoke_result_t<Function, Args...>>;
 }  // namespace detail
 
+// Хранит значения типа T в порядке, который задаёт Compare.
 template<class T, class Compare = std::less<T>>
-    requires (detail::can_move<T> && detail::can_copy<Compare>
-              && detail::BooleanFunction<const Compare&, const T&, const T&>)
 class BinarySearchTree {
 public:
     class Node {
@@ -74,7 +58,7 @@ public:
     explicit BinarySearchTree(Compare compare = {}) : compare_(std::move(compare)) {}
 
     // Копирует дерево вместе с его формой.
-    BinarySearchTree(const BinarySearchTree& other) requires detail::can_copy<T>
+    BinarySearchTree(const BinarySearchTree& other) requires std::is_copy_constructible_v<T>
         : BinarySearchTree(other.compare_) {
         clone_from(other.root());
     }
@@ -87,7 +71,7 @@ public:
 
     // Заменяет дерево независимой копией.
     BinarySearchTree& operator=(const BinarySearchTree& other)
-        requires (detail::can_copy<T> && std::is_nothrow_swappable_v<Compare>) {
+        requires (std::is_copy_constructible_v<T> && std::is_nothrow_swappable_v<Compare>) {
         if (this != &other) {
             BinarySearchTree copy(other);
             swap_contents(copy);
@@ -120,11 +104,11 @@ public:
 
     // Вставляет значение с новым ключом.
     bool insert(T value) {
-        auto* position = find_position(root_, value);
-        if (*position) {
+        auto& position = find_position(root_, value);
+        if (position) {
             return false;
         }
-        *position = MakeShrd<Node>(std::move(value));
+        position = MakeShrd<Node>(std::move(value));
         ++size_;
         invalidate_threads();
         return true;
@@ -132,13 +116,13 @@ public:
 
     // Ищет значение по ключу.
     const T* find(const T& key) const {
-        const Node* node = find_position(root_, key)->Get();
+        const auto& node = find_position(root_, key);
         return node ? &node->value_ : nullptr;
     }
 
     // Удаляет узел с заданным ключом.
     bool erase(const T& key) {
-        auto& position = *find_position(root_, key);
+        auto& position = find_position(root_, key);
         if (!position) {
             return false;
         }
@@ -226,28 +210,23 @@ public:
     }
 
     // Копирует ветвь с заданным корнем.
-    BinarySearchTree extract_subtree(const T& key) const requires detail::can_copy<T> {
-        const Node* node = find_position(root_, key)->Get();
+    BinarySearchTree extract_subtree(const T& key) const requires std::is_copy_constructible_v<T> {
+        const auto& node = find_position(root_, key);
         if (!node) {
             throw std::out_of_range("Subtree root was not found");
         }
         BinarySearchTree result(compare_);
-        result.clone_from(node);
+        result.clone_from(node.Get());
         return result;
     }
 
     // Проверяет совпадение формы и значений поддерева.
-    bool contains_subtree(const BinarySearchTree& pattern) const
-        requires requires(const T& left, const T& right) {
-            requires detail::BooleanResult<decltype(left == right)>;
-            requires detail::BooleanResult<decltype(left != right)>;
-        }
-    {
+    bool contains_subtree(const BinarySearchTree& pattern) const {
         if (pattern.empty()) {
             return true;
         }
 
-        const Node* candidate = find_position(root_, pattern.root()->value())->Get();
+        const Node* candidate = find_position(root_, pattern.root()->value()).Get();
         struct Match {
             const Node* left;
             const Node* right;
@@ -307,9 +286,9 @@ private:
         }
     }
 
-    // Ищет связь с узлом или позицию для вставки.
+    // Возвращает ссылку на указатель найденного узла или пустое место для вставки.
     template<class Owner>
-    Owner* find_position(Owner& root, const T& key) const {
+    Owner& find_position(Owner& root, const T& key) const {
         validate_key(key);
         auto* position = &root;
         while (*position) {
@@ -322,7 +301,7 @@ private:
                 break;
             }
         }
-        return position;
+        return *position;
     }
 
     // Обходит узлы с помощью стека.

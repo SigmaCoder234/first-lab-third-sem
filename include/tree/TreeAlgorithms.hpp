@@ -21,7 +21,7 @@ BinarySearchTree<T, Compare> map(const BinarySearchTree<T, Compare>& tree, Trans
 
 // Отбирает значения по условию.
 template<class T, class Compare, class Predicate>
-    requires (detail::can_copy<T> && detail::BooleanFunction<Predicate&, const T&>)
+    requires (std::is_copy_constructible_v<T> && std::is_invocable_r_v<bool, Predicate&, const T&>)
 BinarySearchTree<T, Compare> where(const BinarySearchTree<T, Compare>& tree, Predicate&& predicate) {
     BinarySearchTree<T, Compare> result(tree.comparator());
     tree.for_each(Traversal::klp, [&](const T& value) {
