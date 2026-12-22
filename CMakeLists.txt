@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(BinarySearchTreeLab LANGUAGES CXX)
+project(AVLTreeLab LANGUAGES CXX)
 
 include(CTest)
 
@@ -22,7 +22,7 @@ target_compile_definitions(tree_benchmark PRIVATE LAB_BENCHMARK_BUILD_TYPE="$<CO
 
 if(BUILD_TESTING)
     foreach(suite IN ITEMS
-        BinarySearchTree
+        AVLTree
         TreeTraversal
         TreeAlgorithms
         TreeSubtree

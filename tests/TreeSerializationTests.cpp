@@ -46,7 +46,7 @@ constexpr lab::TextView preorder = "{K}(L)[P]";
 
 // Проверяет все 6 порядков обхода и 6 перестановок скобок.
 void verify_all_formats() {
-    lab::BinarySearchTree<std::int64_t> tree;
+    lab::AVLTree<std::int64_t> tree;
     for (int key : {8, 3, 10, 6, 7, 9}) {
         tree.insert(key);
     }
@@ -64,11 +64,13 @@ void verify_all_formats() {
             auto restored = lab::deserialize<std::int64_t>(text, format);
             CHECK(lab::serialize(restored, preorder) == original);
             CHECK(restored.size() == 6);
+            CHECK(lab::test::check_avl(restored.root()) == tree.height());
             using Access = lab::detail::TreeSerializationAccess<std::int64_t, std::less<std::int64_t>>;
             CHECK(Access::root(restored).GetReferenceCount() == 1);
             CHECK(Access::left(*Access::root(restored)).GetReferenceCount() == 1);
             CHECK(restored.erase(8));
             CHECK(restored.root()->value() == 9);
+            lab::test::check_avl(restored.root());
             CHECK(tree.root()->value() == 8);
         }
     }
@@ -76,7 +78,7 @@ void verify_all_formats() {
 
 // Проверяет сохранение формы при разных обходах.
 void verify_shape_and_formats() {
-    lab::BinarySearchTree<std::int64_t> tree;
+    lab::AVLTree<std::int64_t> tree;
     for (const auto value : {8, 3, 10}) {
         tree.insert(value);
     }
@@ -100,14 +102,14 @@ void verify_shape_and_formats() {
     const lab::TextView cyrillic_inorder(reinterpret_cast<const char*>(u8"[Л]{К}(П)"));
     const auto restored = lab::deserialize<std::int64_t>(lab::serialize(tree, cyrillic_inorder), cyrillic_inorder);
     CHECK(lab::serialize(restored, preorder) == canonical);
-    CHECK(lab::serialize(lab::BinarySearchTree<std::int64_t>{}, preorder) == "#");
+    CHECK(lab::serialize(lab::AVLTree<std::int64_t>{}, preorder) == "#");
     CHECK(lab::deserialize<std::int64_t>("#", preorder).empty());
 }
 
 // Проверяет запись и чтение дерева данного типа.
 template<class T, class Compare = std::less<T>>
 void verify_roundtrip(const T& root, const T& child, Compare compare = {}) {
-    lab::BinarySearchTree<T, Compare> tree(compare);
+    lab::AVLTree<T, Compare> tree(compare);
     tree.insert(root);
     tree.insert(child);
     const auto text = lab::serialize(tree, "[P](L){K}");
@@ -131,7 +133,7 @@ void verify_codecs() {
     verify_roundtrip(lab::Teacher{{20, "Teacher B", "1980-01-01"}},
                      lab::Teacher{{10, "Teacher A", "1979-12-31"}}, lab::ValueComparator<lab::Teacher>{});
 
-    lab::BinarySearchTree<CustomValue, CustomCompare> tree;
+    lab::AVLTree<CustomValue, CustomCompare> tree;
     tree.insert(CustomValue("#(quoted \"sample\")"));
     const auto custom = lab::deserialize<CustomValue, CustomCompare>(lab::serialize(tree, preorder), preorder);
     CHECK(custom.root()->value().text == "#(quoted \"sample\")");
@@ -156,7 +158,7 @@ void verify_codecs() {
 void verify_invalid_input() {
     for (const lab::TextView format : {"KLP", "{K}(L)[L]", "{K}{L}[P]", "{K](L)[P]", "{K}(L)[P]X"}) {
         CHECK_THROWS_AS(lab::deserialize<std::int64_t>("#", format), std::invalid_argument);
-        CHECK_THROWS_AS(lab::serialize(lab::BinarySearchTree<std::int64_t>{}, format), std::invalid_argument);
+        CHECK_THROWS_AS(lab::serialize(lab::AVLTree<std::int64_t>{}, format), std::invalid_argument);
     }
     for (const lab::TextView data : {
              "", "##", "{#}(#)[#]", "{8}(#)[#]", "{\"8\"}[#](#)", "{\"8\"}(#)[#]extra",
@@ -173,13 +175,17 @@ void verify_invalid_input() {
     CHECK(reverse.root()->left()->value() == 10);
     CHECK(reverse.root()->right()->value() == 3);
 
-    lab::BinarySearchTree<std::int64_t> retained;
+    lab::AVLTree<std::int64_t> retained;
     retained.insert(42);
     CHECK_THROWS_AS(retained = lab::deserialize<std::int64_t>("{\"8\"}(#)[#]trailing", preorder), std::invalid_argument);
+    // У корня высоты различаются на один, но левая ветвь несбалансирована.
+    constexpr lab::TextView unbalanced =
+        R"raw({"4"}({"3"}({"2"}({"1"}(#)[#])[#])[#])[{"6"}({"5"}(#)[#])[#]])raw";
+    CHECK_THROWS_AS(retained = lab::deserialize<std::int64_t>(unbalanced, preorder), std::invalid_argument);
     CHECK(retained.root()->value() == 42);
 }
 
-// Проверяет запись и чтение глубокой цепочки.
+// Отклоняет длинную цепочку без переполнения стека и восстанавливает большое AVL-дерево.
 void verify_deep_shape() {
     constexpr int depth = 30000;
     std::string text;
@@ -190,12 +196,20 @@ void verify_deep_shape() {
     text += '#';
     text.append(depth, ']');
 
-    const auto tree = lab::deserialize<std::int64_t>(text, preorder);
-    CHECK(tree.size() == depth);
-    CHECK(lab::serialize(tree, preorder) == text);
-
+    CHECK_THROWS_AS(lab::deserialize<std::int64_t>(text, preorder), std::invalid_argument);
     text.replace(prefix_length, 1, "{\"0\"}(#)[#]");
     CHECK_THROWS_AS(lab::deserialize<std::int64_t>(text, preorder), std::invalid_argument);
+
+    lab::AVLTree<std::int64_t> tree;
+    for (int key = 0; key < depth; ++key) tree.insert(key);
+    const auto saved = lab::serialize(tree, preorder);
+    auto loaded = lab::deserialize<std::int64_t>(saved, preorder);
+    CHECK(loaded.size() == depth);
+    CHECK(lab::serialize(loaded, preorder) == saved);
+    CHECK(lab::test::check_avl(loaded.root()) == tree.height());
+    CHECK(loaded.insert(depth));
+    CHECK(loaded.erase(0));
+    lab::test::check_avl(loaded.root());
 }
 
 } // namespace

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "tree/BinarySearchTree.hpp"
+#include "tree/AVLTree.hpp"
 
 #include <functional>
 #include <type_traits>
@@ -11,8 +11,8 @@ namespace lab {
 // Преобразует значения и собирает новое дерево.
 template<class T, class Compare, class Transform>
     requires std::is_invocable_r_v<T, Transform&, const T&>
-BinarySearchTree<T, Compare> map(const BinarySearchTree<T, Compare>& tree, Transform&& transform) {
-    BinarySearchTree<T, Compare> result(tree.comparator());
+AVLTree<T, Compare> map(const AVLTree<T, Compare>& tree, Transform&& transform) {
+    AVLTree<T, Compare> result(tree.comparator());
     tree.for_each(Traversal::klp, [&](const T& value) {
         result.insert(std::invoke(transform, value));
     });
@@ -22,8 +22,8 @@ BinarySearchTree<T, Compare> map(const BinarySearchTree<T, Compare>& tree, Trans
 // Отбирает значения по условию.
 template<class T, class Compare, class Predicate>
     requires (std::is_copy_constructible_v<T> && std::is_invocable_r_v<bool, Predicate&, const T&>)
-BinarySearchTree<T, Compare> where(const BinarySearchTree<T, Compare>& tree, Predicate&& predicate) {
-    BinarySearchTree<T, Compare> result(tree.comparator());
+AVLTree<T, Compare> where(const AVLTree<T, Compare>& tree, Predicate&& predicate) {
+    AVLTree<T, Compare> result(tree.comparator());
     tree.for_each(Traversal::klp, [&](const T& value) {
         if (std::invoke(predicate, value)) {
             result.insert(value);
@@ -37,7 +37,7 @@ template<class T, class Compare, class Accumulator, class Fold>
     requires requires(Fold& fold, const T& value, Accumulator& accumulator) {
         accumulator = std::invoke(fold, value, std::move(accumulator));
     }
-Accumulator reduce(const BinarySearchTree<T, Compare>& tree, Accumulator initial, Fold&& fold) {
+Accumulator reduce(const AVLTree<T, Compare>& tree, Accumulator initial, Fold&& fold) {
     tree.for_each(Traversal::lkp, [&](const T& value) {
         initial = std::invoke(fold, value, std::move(initial));
     });

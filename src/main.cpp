@@ -18,7 +18,7 @@ using Integer = std::int64_t;
 using Complex = std::complex<double>;
 
 template<class T>
-using Tree = lab::BinarySearchTree<T, lab::ValueComparator<T>>;
+using Tree = lab::AVLTree<T, lab::ValueComparator<T>>;
 
 template<class T>
 constexpr bool is_person = std::is_same_v<T, lab::Student> || std::is_same_v<T, lab::Teacher>;
@@ -304,7 +304,7 @@ void print_menu() {
  3  Удалить узел
  4  Очистить дерево
  5  Сгенерировать значения
- 6  Сбалансировать
+ 6  Показать высоту и баланс корня
  7  Выполнить обход
  8  Выполнить прошитый ЛКП
  9  Показать форму
@@ -358,7 +358,10 @@ void run_tree() {
                 }
                 case 4: tree.clear(); result = "Дерево очищено."; break;
                 case 5: generate(tree); break;
-                case 6: tree.rebalance(); result = "Дерево сбалансировано."; break;
+                case 6:
+                    std::cout << "Высота = " << tree.height() << '\n';
+                    if (tree.root()) std::cout << "Баланс корня = " << tree.root()->balance_factor() << '\n';
+                    break;
                 case 7: choose_traversal(tree); break;
                 case 8: print_traversal(tree, "Прошитый ЛКП", lab::Traversal::lkp, true); break;
                 case 9: print_shape(tree); break;
@@ -396,7 +399,7 @@ int main() {
 #ifdef _WIN32
     std::system("chcp 65001 < nul > nul 2>&1");
 #endif
-    std::cout << "Бинарное дерево поиска\n";
+    std::cout << "AVL-дерево поиска\n";
     while (true) {
         try {
             const auto type = read_number<Integer>(R"(Тип значений

@@ -6,7 +6,7 @@
 // Проверяет преобразование, отбор и свёртку.
 int main() {
     return lab::test::run([] {
-        lab::BinarySearchTree<int, std::greater<int>> tree;
+        lab::AVLTree<int, std::greater<int>> tree;
         CHECK(lab::reduce(tree, 9, std::minus<int>{}) == 9);
         for (const int value : {2, 1, 3}) {
             tree.insert(value);

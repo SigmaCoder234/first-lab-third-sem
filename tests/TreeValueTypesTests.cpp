@@ -1,6 +1,6 @@
 #include "TestSupport.hpp"
 #include "models/ValueComparators.hpp"
-#include "tree/BinarySearchTree.hpp"
+#include "tree/AVLTree.hpp"
 
 #include <complex>
 #include <cstdint>
@@ -12,7 +12,7 @@ namespace {
 template<class T>
 void verify_people() {
     static_assert(std::is_aggregate_v<T>);
-    lab::BinarySearchTree<T, lab::ValueComparator<T>> tree;
+    lab::AVLTree<T, lab::ValueComparator<T>> tree;
     const T original{{10, "Original name", "2001-02-03"}};
     const T edited{{10, "Other name", "2000-02-03"}};
     const T earlier_id{{3, "Later name", "2001-02-03"}};
@@ -31,7 +31,7 @@ void verify_people() {
 // Проверяет порядок комплексных ключей.
 void verify_complex() {
     using Complex = std::complex<double>;
-    lab::BinarySearchTree<Complex, lab::ValueComparator<Complex>> tree;
+    lab::AVLTree<Complex, lab::ValueComparator<Complex>> tree;
     CHECK(tree.insert({1.0, 2.0}));
     CHECK(tree.insert({1.0, -2.0}));
     CHECK(tree.insert({2.0, -100.0}));

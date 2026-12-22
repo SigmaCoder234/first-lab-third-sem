@@ -211,12 +211,12 @@ def render_svg(results: dict[str, list[Point]]) -> str:
         '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="632" viewBox="0 0 1200 632" '
         'font-family="Segoe UI, Arial, sans-serif" fill="#162338" '
         'role="img" aria-labelledby="title description">',
-        '<title id="title">Время операций бинарного дерева поиска</title>',
+        '<title id="title">Время операций с AVL-деревом</title>',
         '<desc id="description">Полное время серий и время одной операции поиска и удаления '
-        'в зависимости от числа узлов бинарного дерева поиска.</desc>',
+        'в зависимости от числа узлов AVL-дерева.</desc>',
         '<rect width="1200" height="632" fill="white"/>',
         '<text font-size="30" font-weight="bold" x="56" y="53">'
-        'Время операций бинарного дерева поиска</text>',
+        'Время операций с AVL-деревом</text>',
         f'<text font-size="14" fill="#46566b" x="56" y="79">{subtitle}</text>',
     ]
     svg.extend(panel(90, ordered, sizes, "Время всей серии", "мс"))

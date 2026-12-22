@@ -1,6 +1,6 @@
 #include "TestSupport.hpp"
 #include "smart_ptr/ShrdPtr.hpp"
-#include "tree/BinarySearchTree.hpp"
+#include "tree/AVLTree.hpp"
 
 #include <type_traits>
 #include <utility>
@@ -26,7 +26,7 @@ struct Tracked {
 
 // Проверяет общих владельцев и отсутствие циклов после прошивки.
 void check_shared_nodes() {
-    using Tree = lab::BinarySearchTree<Tracked>;
+    using Tree = lab::AVLTree<Tracked>;
     using Access = lab::detail::TreeSerializationAccess<Tracked, std::less<Tracked>>;
     using Owner = ShrdPtr<Tree::Node>;
     Tree tree;
@@ -54,7 +54,7 @@ void check_shared_nodes() {
     saved.Reset();
     CHECK(Tracked::alive == 3);
 
-    tree.rebalance();
+    lab::test::check_avl(tree.root());
     tree.for_each_threaded([](const Tracked&) {});
     tree.clear();
     CHECK(Tracked::alive == 0);
@@ -91,18 +91,20 @@ int main() {
         check_shared_nodes();
         check_buffer();
         {
-            lab::BinarySearchTree<Tracked> tree;
+            lab::AVLTree<Tracked> tree;
             for (int value = 0; value < 6000; ++value) {
                 tree.insert(Tracked{value});
             }
             CHECK(Tracked::alive == 6000);
             auto copy = tree;
+            CHECK(lab::test::check_avl(copy.root()) == tree.height());
             CHECK(Tracked::alive == 12000);
             auto moved = std::move(copy);
             CHECK(copy.empty());
             CHECK(moved.size() == tree.size());
             CHECK(moved.root() != tree.root());
             CHECK(moved.erase(Tracked{0}));
+            lab::test::check_avl(moved.root());
             CHECK(tree.find(Tracked{0}) != nullptr);
             CHECK(Tracked::alive == 11999);
             tree.clear();
@@ -121,7 +123,7 @@ int main() {
             // Сравнивает ключи в выбранном направлении.
             bool operator()(int a, int b) const { return descending ? a > b : a < b; }
         };
-        lab::BinarySearchTree<int, Order> original(Order{true});
+        lab::AVLTree<int, Order> original(Order{true});
         original.insert(2);
         original.insert(3);
         original.for_each_threaded([](int) {});
@@ -130,7 +132,7 @@ int main() {
         original.insert(2);
         original.insert(3);
         CHECK(original.root()->left()->value() == 3);
-        lab::BinarySearchTree<int, Order> copy(Order{false});
+        lab::AVLTree<int, Order> copy(Order{false});
         copy = moved;
         copy.insert(4);
         const int expected[]{4, 3, 2};

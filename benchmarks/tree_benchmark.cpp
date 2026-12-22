@@ -1,4 +1,4 @@
-#include "tree/BinarySearchTree.hpp"
+#include "tree/AVLTree.hpp"
 #include "tree/Buffer.hpp"
 
 #include <charconv>
@@ -20,7 +20,7 @@ namespace {
 
 using Key = std::int64_t;
 using Count = std::uint64_t;
-using Tree = lab::BinarySearchTree<Key>;
+using Tree = lab::AVLTree<Key>;
 using Clock = std::chrono::steady_clock;
 
 constexpr Count max_size = 100'000'000;

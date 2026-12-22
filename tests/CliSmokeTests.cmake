@@ -90,7 +90,7 @@ expect_output("${integer_session}" [=[Команды дерева
  3  Удалить узел
  4  Очистить дерево
  5  Сгенерировать значения
- 6  Сбалансировать
+ 6  Показать высоту и баланс корня
  7  Выполнить обход
  8  Выполнить прошитый ЛКП
  9  Показать форму
@@ -131,7 +131,8 @@ foreach(expected IN ITEMS
     "Дерево загружено. Размер = 3"
     "Ошибка ввода"
     "Узел удалён. Размер = 2"
-    "Дерево сбалансировано. Размер = 2"
+    "Высота = 2"
+    "Баланс корня = 1"
 )
     expect_output("${integer_session}" "${expected}")
 endforeach()
@@ -140,6 +141,27 @@ list(LENGTH sums sum_count)
 if(NOT sum_count EQUAL 2)
     message(FATAL_ERROR "An invalid load changed the current tree.\n${integer_session}")
 endif()
+
+# Двойной поворот при вставке и отказ при загрузке несбалансированной цепочки.
+run_cli([=[1
+6
+1
+30
+1
+10
+1
+20
+6
+16
+{К}(Л)[П]
+{"1"}(#)[{"2"}(#)[{"3"}(#)[#]]]
+9
+0
+]=] rotations)
+expect_output("${rotations}" "Высота = 0")
+expect_output("${rotations}" "Высота = 2\nБаланс корня = 0")
+expect_output("${rotations}" "Нарушен баланс AVL-дерева.")
+expect_output("${rotations}" "Корень: 20\n  Л: 10\n  П: 30")
 
 run_cli([=[1
 5

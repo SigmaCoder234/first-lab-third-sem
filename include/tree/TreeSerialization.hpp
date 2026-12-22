@@ -1,7 +1,7 @@
 #pragma once
 
 #include "models/ValueComparators.hpp"
-#include "tree/BinarySearchTree.hpp"
+#include "tree/AVLTree.hpp"
 #include "tree/Buffer.hpp"
 #include "tree/TextView.hpp"
 
@@ -357,7 +357,7 @@ inline Buffer<Row> read_rows(TextView text, const Buffer<Group>& format) {
 
 // Строго возрастающий ЛКП проверяет порядок относительно всех предков.
 template<class T, class Compare>
-void check_order(const BinarySearchTree<T, Compare>& tree) {
+void check_order(const AVLTree<T, Compare>& tree) {
     const T* previous = nullptr;
     tree.for_each(Traversal::lkp, [&](const T& value) {
         if (previous && !std::invoke(tree.comparator(), *previous, value)) {
@@ -371,12 +371,12 @@ void check_order(const BinarySearchTree<T, Compare>& tree) {
 
 // Записывает дерево в строку. Стек хранит узлы, к которым нужно вернуться.
 template<detail::TreeTextValue T, class Compare>
-std::string serialize(const BinarySearchTree<T, Compare>& tree, TextView format) {
+std::string serialize(const AVLTree<T, Compare>& tree, TextView format) {
     const auto groups = detail::read_format(format);
     if (tree.empty()) return "#";
 
     struct Frame {
-        const typename BinarySearchTree<T, Compare>::Node* node;
+        const typename AVLTree<T, Compare>::Node* node;
         std::size_t next = 0;
     };
     Buffer<Frame> stack{{tree.root()}};
@@ -404,22 +404,28 @@ std::string serialize(const BinarySearchTree<T, Compare>& tree, TextView format)
 
 // Строит дерево по таблице родителей и проверяет порядок перед возвратом.
 template<detail::TreeTextValue T, class Compare = std::less<T>>
-BinarySearchTree<T, Compare> deserialize(TextView data, TextView format, Compare compare = {}) {
+AVLTree<T, Compare> deserialize(TextView data, TextView format, Compare compare = {}) {
     using Access = detail::TreeSerializationAccess<T, Compare>;
     const auto rows = detail::read_rows(data, detail::read_format(format));
-    BinarySearchTree<T, Compare> tree(std::move(compare));
-    // Таблица и дерево временно владеют одними узлами.
+    AVLTree<T, Compare> tree(std::move(compare));
     Buffer<ShrdPtr<typename Access::Node>> nodes;
     nodes.reserve(rows.size());
     for (const auto& row : rows) {
         nodes.push(Access::make_node(ValueCodec<T>::decode(row.value)));
-        const auto& node = nodes.back();
+    }
+
+    // Родитель в таблице всегда раньше детей. Собираем ветви снизу вверх,
+    // чтобы проверить каждую высоту до присоединения ветви к родителю.
+    for (std::size_t i = rows.size(); i > 0; --i) {
+        const auto& row = rows[i - 1];
+        auto& node = nodes[i - 1];
+        Access::check_balance(*node);
         if (row.side == 'K') {
-            Access::root(tree) = node;
+            Access::root(tree) = std::move(node);
         } else {
             auto& parent = *nodes[row.parent];
-            if (row.side == 'L') Access::left(parent) = node;
-            else Access::right(parent) = node;
+            if (row.side == 'L') Access::left(parent) = std::move(node);
+            else Access::right(parent) = std::move(node);
         }
         Access::note_insertion(tree);
     }

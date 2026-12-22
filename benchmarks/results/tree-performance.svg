@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="632" viewBox="0 0 1200 632" font-family="Segoe UI, Arial, sans-serif" fill="#162338" role="img" aria-labelledby="title description">
-<title id="title">Время операций бинарного дерева поиска</title>
-<desc id="description">Полное время серий и время одной операции поиска и удаления в зависимости от числа узлов бинарного дерева поиска.</desc>
+<title id="title">Время операций с AVL-деревом</title>
+<desc id="description">Полное время серий и время одной операции поиска и удаления в зависимости от числа узлов AVL-дерева.</desc>
 <rect width="1200" height="632" fill="white"/>
-<text font-size="30" font-weight="bold" x="56" y="53">Время операций бинарного дерева поиска</text>
+<text font-size="30" font-weight="bold" x="56" y="53">Время операций с AVL-деревом</text>
 <text font-size="14" fill="#46566b" x="56" y="79">Порядок вставки по медианам · обе оси логарифмические</text>
 <text font-size="19" font-weight="bold" x="90" y="122">Время всей серии</text>
 <text font-size="14" fill="#46566b" x="90" y="149">мс</text>
@@ -28,26 +28,26 @@
 <path fill="none" stroke="#dbe1e9" d="M 560.00 165 V 472"/>
 <text font-size="13" fill="#46566b" x="560.00" y="497" text-anchor="middle">10⁷</text>
 <path fill="none" stroke="#526377" stroke-width="1.2" d="M 90 165 V 472 H 560"/>
-<polyline points="90.00,383.82 246.67,326.49 403.33,269.61 560.00,208.17" fill="none" stroke="#234f9b" stroke-width="2.6"/>
-<circle cx="90.00" cy="383.82" r="5" fill="#234f9b" stroke="white" stroke-width="1.5"><title>Вставка, 10 000 узлов, 10 000 операций, 2.7296 мс</title></circle>
-<circle cx="246.67" cy="326.49" r="5" fill="#234f9b" stroke="white" stroke-width="1.5"><title>Вставка, 100 000 узлов, 100 000 операций, 23.4323 мс</title></circle>
-<circle cx="403.33" cy="269.61" r="5" fill="#234f9b" stroke="white" stroke-width="1.5"><title>Вставка, 1 000 000 узлов, 1 000 000 операций, 197.831 мс</title></circle>
-<circle cx="560.00" cy="208.17" r="5" fill="#234f9b" stroke="white" stroke-width="1.5"><title>Вставка, 10 000 000 узлов, 10 000 000 операций, 1981.15 мс</title></circle>
-<polyline points="90.00,450.58 246.67,363.00 403.33,283.95 560.00,273.24" fill="none" stroke="#8c461b" stroke-width="2.6"/>
-<circle cx="90.00" cy="450.58" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 10 000 узлов, 1 000 операций, 0.2233 мс</title></circle>
-<circle cx="246.67" cy="363.00" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 100 000 узлов, 10 000 операций, 5.9598 мс</title></circle>
-<circle cx="403.33" cy="283.95" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 1 000 000 узлов, 100 000 операций, 115.535 мс</title></circle>
-<circle cx="560.00" cy="273.24" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 10 000 000 узлов, 100 000 операций, 172.661 мс</title></circle>
-<polyline points="90.00,461.08 246.67,387.29 403.33,324.02 560.00,271.50" fill="none" stroke="#1c775f" stroke-width="2.6"/>
-<circle cx="90.00" cy="461.08" r="5" fill="#1c775f" stroke="white" stroke-width="1.5"><title>Обход ЛКП, 10 000 узлов, 10 000 операций, 0.1506 мс</title></circle>
-<circle cx="246.67" cy="387.29" r="5" fill="#1c775f" stroke="white" stroke-width="1.5"><title>Обход ЛКП, 100 000 узлов, 100 000 операций, 2.3972 мс</title></circle>
-<circle cx="403.33" cy="324.02" r="5" fill="#1c775f" stroke="white" stroke-width="1.5"><title>Обход ЛКП, 1 000 000 узлов, 1 000 000 операций, 25.713 мс</title></circle>
-<circle cx="560.00" cy="271.50" r="5" fill="#1c775f" stroke="white" stroke-width="1.5"><title>Обход ЛКП, 10 000 000 узлов, 10 000 000 операций, 184.259 мс</title></circle>
-<polyline points="90.00,442.51 246.67,350.54 403.33,272.54 560.00,263.94" fill="none" stroke="#a13465" stroke-width="2.6"/>
-<circle cx="90.00" cy="442.51" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 10 000 узлов, 1 000 операций, 0.3022 мс</title></circle>
-<circle cx="246.67" cy="350.54" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 100 000 узлов, 10 000 операций, 9.5106 мс</title></circle>
-<circle cx="403.33" cy="272.54" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 1 000 000 узлов, 100 000 операций, 177.203 мс</title></circle>
-<circle cx="560.00" cy="263.94" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 10 000 000 узлов, 100 000 операций, 244.713 мс</title></circle>
+<polyline points="90.00,352.84 246.67,292.45 403.33,240.52 560.00,175.92" fill="none" stroke="#234f9b" stroke-width="2.6"/>
+<circle cx="90.00" cy="352.84" r="5" fill="#234f9b" stroke="white" stroke-width="1.5"><title>Вставка, 10 000 узлов, 10 000 операций, 8.7241 мс</title></circle>
+<circle cx="246.67" cy="292.45" r="5" fill="#234f9b" stroke="white" stroke-width="1.5"><title>Вставка, 100 000 узлов, 100 000 операций, 83.986 мс</title></circle>
+<circle cx="403.33" cy="240.52" r="5" fill="#234f9b" stroke="white" stroke-width="1.5"><title>Вставка, 1 000 000 узлов, 1 000 000 операций, 588.89 мс</title></circle>
+<circle cx="560.00" cy="175.92" r="5" fill="#234f9b" stroke="white" stroke-width="1.5"><title>Вставка, 10 000 000 узлов, 10 000 000 операций, 6638.91 мс</title></circle>
+<polyline points="90.00,419.08 246.67,336.27 403.33,265.30 560.00,246.63" fill="none" stroke="#8c461b" stroke-width="2.6"/>
+<circle cx="90.00" cy="419.08" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 10 000 узлов, 1 000 операций, 0.7276 мс</title></circle>
+<circle cx="246.67" cy="336.27" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 100 000 узлов, 10 000 операций, 16.2401 мс</title></circle>
+<circle cx="403.33" cy="265.30" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 1 000 000 узлов, 100 000 операций, 232.472 мс</title></circle>
+<circle cx="560.00" cy="246.63" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 10 000 000 узлов, 100 000 операций, 468.277 мс</title></circle>
+<polyline points="90.00,399.12 246.67,341.80 403.33,280.81 560.00,217.94" fill="none" stroke="#1c775f" stroke-width="2.6"/>
+<circle cx="90.00" cy="399.12" r="5" fill="#1c775f" stroke="white" stroke-width="1.5"><title>Обход ЛКП, 10 000 узлов, 10 000 операций, 1.538 мс</title></circle>
+<circle cx="246.67" cy="341.80" r="5" fill="#1c775f" stroke="white" stroke-width="1.5"><title>Обход ЛКП, 100 000 узлов, 100 000 операций, 13.1995 мс</title></circle>
+<circle cx="403.33" cy="280.81" r="5" fill="#1c775f" stroke="white" stroke-width="1.5"><title>Обход ЛКП, 1 000 000 узлов, 1 000 000 операций, 129.977 мс</title></circle>
+<circle cx="560.00" cy="217.94" r="5" fill="#1c775f" stroke="white" stroke-width="1.5"><title>Обход ЛКП, 10 000 000 узлов, 10 000 000 операций, 1373.16 мс</title></circle>
+<polyline points="90.00,403.28 246.67,316.85 403.33,243.43 560.00,229.44" fill="none" stroke="#a13465" stroke-width="2.6"/>
+<circle cx="90.00" cy="403.28" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 10 000 узлов, 1 000 операций, 1.3161 мс</title></circle>
+<circle cx="246.67" cy="316.85" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 100 000 узлов, 10 000 операций, 33.6419 мс</title></circle>
+<circle cx="403.33" cy="243.43" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 1 000 000 узлов, 100 000 операций, 528.088 мс</title></circle>
+<circle cx="560.00" cy="229.44" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 10 000 000 узлов, 100 000 операций, 892.264 мс</title></circle>
 <text font-size="19" font-weight="bold" x="664" y="122">Время поиска и удаления одного ключа</text>
 <text font-size="14" fill="#46566b" x="664" y="149">нс</text>
 <text font-size="14" fill="#46566b" x="899.0" y="526" text-anchor="middle">Число узлов</text>
@@ -66,16 +66,16 @@
 <path fill="none" stroke="#dbe1e9" d="M 1134.00 165 V 472"/>
 <text font-size="13" fill="#46566b" x="1134.00" y="497" text-anchor="middle">10⁷</text>
 <path fill="none" stroke="#526377" stroke-width="1.2" d="M 664 165 V 472 H 1134"/>
-<polyline points="664.00,418.45 820.67,353.00 977.33,308.87 1134.00,282.09" fill="none" stroke="#8c461b" stroke-width="2.6"/>
-<circle cx="664.00" cy="418.45" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 10 000 узлов, 1 000 операций, 223.3 нс</title></circle>
-<circle cx="820.67" cy="353.00" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 100 000 узлов, 10 000 операций, 595.98 нс</title></circle>
-<circle cx="977.33" cy="308.87" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 1 000 000 узлов, 100 000 операций, 1155.35 нс</title></circle>
-<circle cx="1134.00" cy="282.09" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 10 000 000 узлов, 100 000 операций, 1726.61 нс</title></circle>
-<polyline points="664.00,398.27 820.67,321.85 977.33,280.36 1134.00,258.84" fill="none" stroke="#a13465" stroke-width="2.6"/>
-<circle cx="664.00" cy="398.27" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 10 000 узлов, 1 000 операций, 302.2 нс</title></circle>
-<circle cx="820.67" cy="321.85" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 100 000 узлов, 10 000 операций, 951.06 нс</title></circle>
-<circle cx="977.33" cy="280.36" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 1 000 000 узлов, 100 000 операций, 1772.03 нс</title></circle>
-<circle cx="1134.00" cy="258.84" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 10 000 000 узлов, 100 000 операций, 2447.13 нс</title></circle>
+<polyline points="664.00,339.70 820.67,286.17 977.33,262.26 1134.00,215.58" fill="none" stroke="#8c461b" stroke-width="2.6"/>
+<circle cx="664.00" cy="339.70" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 10 000 узлов, 1 000 операций, 727.6 нс</title></circle>
+<circle cx="820.67" cy="286.17" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 100 000 узлов, 10 000 операций, 1624.01 нс</title></circle>
+<circle cx="977.33" cy="262.26" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 1 000 000 узлов, 100 000 операций, 2324.72 нс</title></circle>
+<circle cx="1134.00" cy="215.58" r="5" fill="#8c461b" stroke="white" stroke-width="1.5"><title>Поиск, 10 000 000 узлов, 100 000 операций, 4682.77 нс</title></circle>
+<polyline points="664.00,300.19 820.67,237.62 977.33,207.56 1134.00,172.60" fill="none" stroke="#a13465" stroke-width="2.6"/>
+<circle cx="664.00" cy="300.19" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 10 000 узлов, 1 000 операций, 1316.1 нс</title></circle>
+<circle cx="820.67" cy="237.62" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 100 000 узлов, 10 000 операций, 3364.19 нс</title></circle>
+<circle cx="977.33" cy="207.56" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 1 000 000 узлов, 100 000 операций, 5280.88 нс</title></circle>
+<circle cx="1134.00" cy="172.60" r="5" fill="#a13465" stroke="white" stroke-width="1.5"><title>Удаление, 10 000 000 узлов, 100 000 операций, 8922.64 нс</title></circle>
 <path fill="none" d="M 90 563 h27" stroke="#234f9b" stroke-width="2.6"/>
 <circle cx="103.5" cy="563" r="4" fill="#234f9b"/>
 <text font-size="15" x="126" y="568">Вставка</text>
