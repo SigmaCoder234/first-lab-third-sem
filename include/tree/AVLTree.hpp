@@ -1,11 +1,10 @@
 #pragma once
 
-#include "smart_ptr/ShrdPtr.hpp"
-
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -37,9 +36,9 @@ public:
         // Возвращает значение узла.
         const T& value() const noexcept { return value_; }
         // Возвращает левого потомка.
-        const Node* left() const noexcept { return left_.Get(); }
+        const Node* left() const noexcept { return left_.get(); }
         // Возвращает правого потомка.
-        const Node* right() const noexcept { return right_.Get(); }
+        const Node* right() const noexcept { return right_.get(); }
         // Возвращает высоту поддерева в уровнях.
         int height() const noexcept { return height_; }
         // Вычисляет разность высот левой и правой ветвей.
@@ -50,8 +49,8 @@ public:
         friend struct detail::TreeSerializationAccess<T, Compare>;
 
         T value_;
-        ShrdPtr<Node> left_;
-        ShrdPtr<Node> right_;
+        std::shared_ptr<Node> left_;
+        std::shared_ptr<Node> right_;
         int height_ = 1;
         // Прошивка не владеет узлом, иначе возникнет цикл с дочерней связью.
         mutable const Node* successor_ = nullptr;
@@ -97,7 +96,7 @@ public:
     ~AVLTree() = default;
 
     // Возвращает корень дерева.
-    const Node* root() const noexcept { return root_.Get(); }
+    const Node* root() const noexcept { return root_.get(); }
     // Возвращает компаратор ключей.
     const Compare& comparator() const noexcept { return compare_; }
     // Возвращает число узлов.
@@ -135,7 +134,7 @@ public:
     // Освобождает корень и все принадлежащие дереву ветви.
     void clear() noexcept {
         invalidate_threads();
-        root_.Reset();
+        root_.reset();
         size_ = 0;
     }
 
@@ -235,9 +234,9 @@ private:
 
     // node ссылается на корень дерева или на поле left_ / right_ родителя.
     // При вставке в пустую ветвь присваивание меняет именно эту связь.
-    bool insert_into(ShrdPtr<Node>& node, T& value) {
+    bool insert_into(std::shared_ptr<Node>& node, T& value) {
         if (!node) {
-            node = MakeShrd<Node>(std::move(value));
+            node = std::make_shared<Node>(std::move(value));
             return true;
         }
         if (std::invoke(compare_, value, node->value_)) {
@@ -252,7 +251,7 @@ private:
     }
 
     // Отделяет минимальный узел и балансирует оставшуюся ветвь.
-    static ShrdPtr<Node> detach_min(ShrdPtr<Node>& node) noexcept {
+    static std::shared_ptr<Node> detach_min(std::shared_ptr<Node>& node) noexcept {
         if (!node->left_) {
             auto minimum = std::move(node);
             node = std::move(minimum->right_);
@@ -264,7 +263,7 @@ private:
     }
 
     // Заменяет удаляемый узел ребёнком или минимумом правого поддерева.
-    bool erase_from(ShrdPtr<Node>& node, const T& key) {
+    bool erase_from(std::shared_ptr<Node>& node, const T& key) {
         if (!node) return false;
         if (std::invoke(compare_, key, node->value_)) {
             if (!erase_from(node->left_, key)) return false;
@@ -304,9 +303,9 @@ private:
     }
 
     // Копирует узел и обе ветви, считая узлы новой копии.
-    static ShrdPtr<Node> clone_subtree(const Node* source, std::size_t& count) {
+    static std::shared_ptr<Node> clone_subtree(const Node* source, std::size_t& count) {
         if (!source) return {};
-        auto copy = MakeShrd<Node>(source->value());
+        auto copy = std::make_shared<Node>(source->value());
         copy->left_ = clone_subtree(source->left(), count);
         copy->right_ = clone_subtree(source->right(), count);
         copy->height_ = source->height_;
@@ -325,14 +324,14 @@ private:
     void swap_contents(AVLTree& other) noexcept {
         using std::swap;
         swap(compare_, other.compare_);
-        root_.Swap(other.root_);
+        root_.swap(other.root_);
         swap(size_, other.size_);
         invalidate_threads();
         other.invalidate_threads();
     }
 
     // Считает высоту пустой ветви равной нулю.
-    static int height_of(const ShrdPtr<Node>& node) noexcept {
+    static int height_of(const std::shared_ptr<Node>& node) noexcept {
         return node ? node->height_ : 0;
     }
 
@@ -344,7 +343,7 @@ private:
     }
 
     // Поднимает левого ребёнка, затем обновляет высоты снизу вверх.
-    static void rotate_right(ShrdPtr<Node>& node) noexcept {
+    static void rotate_right(std::shared_ptr<Node>& node) noexcept {
         auto pivot = std::move(node->left_);
         node->left_ = std::move(pivot->right_);
         update_height(*node);
@@ -354,7 +353,7 @@ private:
     }
 
     // Поднимает правого ребёнка, затем обновляет высоты снизу вверх.
-    static void rotate_left(ShrdPtr<Node>& node) noexcept {
+    static void rotate_left(std::shared_ptr<Node>& node) noexcept {
         auto pivot = std::move(node->right_);
         node->right_ = std::move(pivot->left_);
         update_height(*node);
@@ -364,7 +363,7 @@ private:
     }
 
     // Выбирает одиночный или двойной поворот по наклону высокой ветви.
-    static void balance(ShrdPtr<Node>& node) noexcept {
+    static void balance(std::shared_ptr<Node>& node) noexcept {
         update_height(*node);
         const int factor = node->balance_factor();
         if (factor > 1) {
@@ -400,7 +399,7 @@ private:
     }
 
     Compare compare_;
-    ShrdPtr<Node> root_;
+    std::shared_ptr<Node> root_;
     std::size_t size_ = 0;
     mutable const Node* first_threaded_ = nullptr;
     mutable bool threads_valid_ = false;
@@ -414,17 +413,17 @@ struct TreeSerializationAccess {
     using Node = typename Tree::Node;
 
     // Проверяет значение и создаёт узел.
-    static ShrdPtr<Node> make_node(T value) {
+    static std::shared_ptr<Node> make_node(T value) {
         Tree::validate_key(value);
-        return MakeShrd<Node>(std::move(value));
+        return std::make_shared<Node>(std::move(value));
     }
 
     // Даёт доступ к связи с корнем при чтении.
-    static ShrdPtr<Node>& root(Tree& tree) { return tree.root_; }
+    static std::shared_ptr<Node>& root(Tree& tree) { return tree.root_; }
     // Даёт доступ к связи с левым потомком.
-    static ShrdPtr<Node>& left(Node& node) { return node.left_; }
+    static std::shared_ptr<Node>& left(Node& node) { return node.left_; }
     // Даёт доступ к связи с правым потомком.
-    static ShrdPtr<Node>& right(Node& node) { return node.right_; }
+    static std::shared_ptr<Node>& right(Node& node) { return node.right_; }
     // Проверяет готовую ветвь до её присоединения к родителю.
     static void check_balance(Node& node) {
         Tree::update_height(node);

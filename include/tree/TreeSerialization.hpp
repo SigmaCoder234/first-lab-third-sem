@@ -13,6 +13,7 @@
 #include <format>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -333,7 +334,7 @@ void write_subtree(const typename AVLTree<T, Compare>::Node* node,
 
 // Читает одну ветвь. В формате (Л)[П]{К} обе ветви идут раньше корня.
 template<class T, class Compare>
-ShrdPtr<typename AVLTree<T, Compare>::Node> read_subtree(
+std::shared_ptr<typename AVLTree<T, Compare>::Node> read_subtree(
     TreeTextReader& reader, const Format& format, AVLTree<T, Compare>& tree, unsigned depth) {
     if (reader.consume('#')) return {};
 
@@ -344,9 +345,9 @@ ShrdPtr<typename AVLTree<T, Compare>::Node> read_subtree(
 
     using Access = TreeSerializationAccess<T, Compare>;
     using Node = typename Access::Node;
-    ShrdPtr<Node> node;
-    ShrdPtr<Node> left;
-    ShrdPtr<Node> right;
+    std::shared_ptr<Node> node;
+    std::shared_ptr<Node> left;
+    std::shared_ptr<Node> right;
     for (const auto& group : format.groups) {
         reader.expect(group.open);
         if (group.part == 'K') {

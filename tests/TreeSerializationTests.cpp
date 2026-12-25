@@ -66,8 +66,8 @@ void verify_all_formats() {
             CHECK(restored.size() == 6);
             CHECK(lab::test::check_avl(restored.root()) == tree.height());
             using Access = lab::detail::TreeSerializationAccess<std::int64_t, std::less<std::int64_t>>;
-            CHECK(Access::root(restored).GetReferenceCount() == 1);
-            CHECK(Access::left(*Access::root(restored)).GetReferenceCount() == 1);
+            CHECK(Access::root(restored).use_count() == 1);
+            CHECK(Access::left(*Access::root(restored)).use_count() == 1);
             CHECK(restored.erase(8));
             CHECK(restored.root()->value() == 9);
             lab::test::check_avl(restored.root());

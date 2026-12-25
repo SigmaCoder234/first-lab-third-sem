@@ -1,7 +1,7 @@
 #include "TestSupport.hpp"
-#include "smart_ptr/ShrdPtr.hpp"
 #include "tree/AVLTree.hpp"
 
+#include <memory>
 #include <type_traits>
 #include <utility>
 
@@ -28,7 +28,7 @@ struct Tracked {
 void check_shared_nodes() {
     using Tree = lab::AVLTree<Tracked>;
     using Access = lab::detail::TreeSerializationAccess<Tracked, std::less<Tracked>>;
-    using Owner = ShrdPtr<Tree::Node>;
+    using Owner = std::shared_ptr<Tree::Node>;
     Tree tree;
     for (int key : {8, 3, 10, 9}) {
         tree.insert(Tracked{key});
@@ -40,18 +40,21 @@ void check_shared_nodes() {
     static_assert(std::is_same_v<decltype(Access::right(*root)), Owner&>);
     static_assert(!std::is_copy_constructible_v<Tree::Node>);
     tree.for_each_threaded([](const Tracked&) {});
-    CHECK(root.GetReferenceCount() == 1);
-    CHECK(Access::left(*root).GetReferenceCount() == 1);
-    CHECK(Access::right(*root).GetReferenceCount() == 1);
+    CHECK(root.use_count() == 1);
+    CHECK(Access::left(*root).use_count() == 1);
+    CHECK(Access::right(*root).use_count() == 1);
 
-    ShrdPtr<const Tree::Node> saved = root;
-    CHECK(saved.GetReferenceCount() == 2);
+    std::shared_ptr<const Tree::Node> saved = root;
+    std::weak_ptr<const Tree::Node> observer = saved;
+    CHECK(saved.use_count() == 2);
     CHECK(tree.erase(Tracked{8}));
     CHECK(tree.root()->value().key == 9);
     CHECK(saved->value().key == 8);
-    CHECK(saved.GetReferenceCount() == 1);
+    CHECK(saved.use_count() == 1);
     CHECK(Tracked::alive == 4);
-    saved.Reset();
+    CHECK(!observer.expired());
+    saved.reset();
+    CHECK(observer.expired());
     CHECK(Tracked::alive == 3);
 
     lab::test::check_avl(tree.root());
