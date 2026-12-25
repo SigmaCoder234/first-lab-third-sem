@@ -135,7 +135,13 @@ void verify_codecs() {
 
     lab::AVLTree<CustomValue, CustomCompare> tree;
     tree.insert(CustomValue("#(quoted \"sample\")"));
-    const auto custom = lab::deserialize<CustomValue, CustomCompare>(lab::serialize(tree, preorder), preorder);
+    tree.insert(CustomValue("!"));
+    tree.insert(CustomValue("z"));
+    constexpr lab::TextView root_last = "(L)[P]{K}";
+    const auto custom = lab::deserialize<CustomValue, CustomCompare>(lab::serialize(tree, root_last), root_last);
+    CHECK(custom.size() == 3);
+    CHECK(custom.root()->left()->value().text == "!");
+    CHECK(custom.root()->right()->value().text == "z");
     CHECK(custom.root()->value().text == "#(quoted \"sample\")");
 
     CHECK(lab::ValueCodec<std::int64_t>::decode("+12") == 12);
@@ -188,6 +194,9 @@ void verify_invalid_input() {
 // Отклоняет длинную цепочку без переполнения стека и восстанавливает большое AVL-дерево.
 void verify_deep_shape() {
     constexpr int depth = 30000;
+    // Защита от слишком глубокой рекурсии нужна и до чтения первого ключа.
+    CHECK_THROWS_AS(lab::deserialize<std::int64_t>(std::string(depth, '('), "(L)[P]{K}"),
+                    std::invalid_argument);
     std::string text;
     for (int value = 0; value < depth; ++value) {
         text += "{\"" + std::to_string(value) + "\"}(#)[";

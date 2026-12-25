@@ -2,7 +2,6 @@
 
 #include "models/ValueComparators.hpp"
 #include "tree/AVLTree.hpp"
-#include "tree/Buffer.hpp"
 #include "tree/TextView.hpp"
 
 #include <charconv>
@@ -11,6 +10,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <functional>
 #include <limits>
 #include <stdexcept>
@@ -117,14 +117,7 @@ struct ValueCodec<double> {
         if (!std::isfinite(value)) {
             throw std::invalid_argument("Real value must be finite");
         }
-        char buffer[64]{};
-        const auto [end, status] = std::to_chars(buffer, buffer + sizeof(buffer), value,
-                                                 std::chars_format::general,
-                                                 std::numeric_limits<double>::max_digits10);
-        if (status != decltype(status){}) {
-            throw std::runtime_error("Unable to format real value");
-        }
-        return std::string(buffer, end);
+        return std::format("{:.{}g}", value, std::numeric_limits<double>::max_digits10);
     }
 
     // Читает конечное вещественное число.
@@ -176,6 +169,10 @@ struct Group {
     char close;
 };
 
+struct Format {
+    Group groups[3];
+};
+
 // Принимает кириллические и латинские буквы.
 inline char read_part(TextView& text) {
     struct Tag { TextView spelling; char part; };
@@ -190,11 +187,11 @@ inline char read_part(TextView& text) {
 }
 
 // Разбирает три группы, например {К}(Л)[П].
-inline Buffer<Group> read_format(TextView text) {
-    Buffer<Group> groups;
+inline Format read_format(TextView text) {
+    Format format{};
     TextView openings = "([{";
     TextView closings = ")]}";
-    for (int i = 0; i < 3; ++i) {
+    for (auto& group : format.groups) {
         const auto index = text.empty() ? TextView::npos : openings.find(text.front());
         if (index == TextView::npos) {
             throw std::invalid_argument("Expected an opening bracket");
@@ -205,15 +202,15 @@ inline Buffer<Group> read_format(TextView text) {
             throw std::invalid_argument("Mismatched brackets");
         }
         text.remove_prefix(1);
-        for (const auto& group : groups) {
-            if (group.open == openings[index] || group.part == part) {
+        for (const auto& other : format.groups) {
+            if (other.open == openings[index] || other.part == part) {
                 throw std::invalid_argument("Repeated bracket or part");
             }
         }
-        groups.push({openings[index], part, closings[index]});
+        group = {openings[index], part, closings[index]};
     }
     if (!text.empty()) throw std::invalid_argument("Unexpected data after format");
-    return groups;
+    return format;
 }
 
 // Распознаёт управляющий символ ASCII.
@@ -314,45 +311,58 @@ public:
     }
 };
 
-// Строка таблицы описывает узел, его родителя и сторону прикрепления.
-struct Row {
-    std::size_t parent;
-    char side;
-    std::string value;
-    std::size_t next = 0;
-};
-
-// Разбирает форму. Даже если значение родителя записано последним, его строка уже есть.
-inline Buffer<Row> read_rows(TextView text, const Buffer<Group>& format) {
-    TreeTextReader reader(text);
-    if (reader.consume('#')) {
-        reader.check_end();
-        return {};
+// Записывает одну ветвь в порядке, заданном форматом.
+template<class T, class Compare>
+void write_subtree(const typename AVLTree<T, Compare>::Node* node,
+                   const Format& format, std::string& output) {
+    if (!node) {
+        output += '#';
+        return;
     }
-
-    Buffer<Row> rows{{0, 'K', {}}};
-    std::size_t current = 0;
-    while (true) {
-        auto& row = rows[current];
-        // Закрываем предыдущую группу после значения или возврата из ветви.
-        if (row.next > 0) reader.expect(format[row.next - 1].close);
-        if (row.next == format.size()) {
-            if (current == 0) break;
-            current = row.parent;
-            continue;
+    for (const auto& group : format.groups) {
+        output += group.open;
+        if (group.part == 'K') {
+            write_quoted_tree_value(output, ValueCodec<T>::encode(node->value()));
+        } else {
+            const auto* child = group.part == 'L' ? node->left() : node->right();
+            write_subtree<T, Compare>(child, format, output);
         }
+        output += group.close;
+    }
+}
 
-        const Group group = format[row.next++];
+// Читает одну ветвь. В формате (Л)[П]{К} обе ветви идут раньше корня.
+template<class T, class Compare>
+ShrdPtr<typename AVLTree<T, Compare>::Node> read_subtree(
+    TreeTextReader& reader, const Format& format, AVLTree<T, Compare>& tree, unsigned depth) {
+    if (reader.consume('#')) return {};
+
+    // За два уровня минимальное число узлов AVL как минимум удваивается.
+    // Если оно превысит предел size_t, такую высоту можно сразу отвергнуть.
+    constexpr unsigned max_height = 2 * std::numeric_limits<std::size_t>::digits;
+    if (depth >= max_height) throw std::invalid_argument("Tree is too deep for AVL");
+
+    using Access = TreeSerializationAccess<T, Compare>;
+    using Node = typename Access::Node;
+    ShrdPtr<Node> node;
+    ShrdPtr<Node> left;
+    ShrdPtr<Node> right;
+    for (const auto& group : format.groups) {
         reader.expect(group.open);
         if (group.part == 'K') {
-            row.value = reader.read_value();
-        } else if (!reader.consume('#')) {
-            rows.push({current, group.part, {}});
-            current = rows.size() - 1;
+            node = Access::make_node(ValueCodec<T>::decode(reader.read_value()));
+        } else if (group.part == 'L') {
+            left = read_subtree(reader, format, tree, depth + 1);
+        } else {
+            right = read_subtree(reader, format, tree, depth + 1);
         }
+        reader.expect(group.close);
     }
-    reader.check_end();
-    return rows;
+    Access::left(*node) = std::move(left);
+    Access::right(*node) = std::move(right);
+    Access::check_balance(*node);
+    Access::note_insertion(tree);
+    return node;
 }
 
 // Строго возрастающий ЛКП проверяет порядок относительно всех предков.
@@ -369,66 +379,22 @@ void check_order(const AVLTree<T, Compare>& tree) {
 
 } // namespace detail
 
-// Записывает дерево в строку. Стек хранит узлы, к которым нужно вернуться.
+// Записывает дерево в строку с обозначениями пустых ветвей.
 template<detail::TreeTextValue T, class Compare>
 std::string serialize(const AVLTree<T, Compare>& tree, TextView format) {
-    const auto groups = detail::read_format(format);
-    if (tree.empty()) return "#";
-
-    struct Frame {
-        const typename AVLTree<T, Compare>::Node* node;
-        std::size_t next = 0;
-    };
-    Buffer<Frame> stack{{tree.root()}};
     std::string output;
-    while (!stack.empty()) {
-        auto& frame = stack.back();
-        if (frame.next > 0) output += groups[frame.next - 1].close;
-        if (frame.next == groups.size()) {
-            stack.pop();
-            continue;
-        }
-
-        const auto group = groups[frame.next++];
-        output += group.open;
-        if (group.part == 'K') {
-            detail::write_quoted_tree_value(output, ValueCodec<T>::encode(frame.node->value()));
-        } else {
-            const auto* child = group.part == 'L' ? frame.node->left() : frame.node->right();
-            if (child) stack.push({child});
-            else output += '#';
-        }
-    }
+    detail::write_subtree<T, Compare>(tree.root(), detail::read_format(format), output);
     return output;
 }
 
-// Строит дерево по таблице родителей и проверяет порядок перед возвратом.
+// Восстанавливает форму дерева и проверяет порядок ключей перед возвратом.
 template<detail::TreeTextValue T, class Compare = std::less<T>>
 AVLTree<T, Compare> deserialize(TextView data, TextView format, Compare compare = {}) {
     using Access = detail::TreeSerializationAccess<T, Compare>;
-    const auto rows = detail::read_rows(data, detail::read_format(format));
+    detail::TreeTextReader reader(data);
     AVLTree<T, Compare> tree(std::move(compare));
-    Buffer<ShrdPtr<typename Access::Node>> nodes;
-    nodes.reserve(rows.size());
-    for (const auto& row : rows) {
-        nodes.push(Access::make_node(ValueCodec<T>::decode(row.value)));
-    }
-
-    // Родитель в таблице всегда раньше детей. Собираем ветви снизу вверх,
-    // чтобы проверить каждую высоту до присоединения ветви к родителю.
-    for (std::size_t i = rows.size(); i > 0; --i) {
-        const auto& row = rows[i - 1];
-        auto& node = nodes[i - 1];
-        Access::check_balance(*node);
-        if (row.side == 'K') {
-            Access::root(tree) = std::move(node);
-        } else {
-            auto& parent = *nodes[row.parent];
-            if (row.side == 'L') Access::left(parent) = std::move(node);
-            else Access::right(parent) = std::move(node);
-        }
-        Access::note_insertion(tree);
-    }
+    Access::root(tree) = detail::read_subtree(reader, detail::read_format(format), tree, 0);
+    reader.check_end();
     detail::check_order(tree);
     return tree;
 }

@@ -1,6 +1,7 @@
+#include "smart_ptr/UnqPtr.hpp"
 #include "tree/AVLTree.hpp"
-#include "tree/Buffer.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
@@ -34,7 +35,8 @@ constexpr const char* help =
     "Default seed: 42. Default repeats: 1. CSV goes to stdout by default.\n";
 
 struct Options {
-    lab::Buffer<Count> sizes{10'000, 100'000, 1'000'000, 10'000'000, max_size};
+    UnqPtr<Count[]> sizes;
+    std::size_t size_count = 0;
     Count samples = 100'000;
     Count seed = 42;
     Count repeats = 1;
@@ -63,8 +65,10 @@ Count parse_count(const std::string& value, const std::string& option) {
 }
 
 // Разбирает список размеров деревьев.
-lab::Buffer<Count> parse_sizes(const std::string& value) {
-    lab::Buffer<Count> sizes;
+void parse_sizes(Options& options, const std::string& value) {
+    const auto count = std::count(value.begin(), value.end(), ',') + 1;
+    options.sizes = MakeUnq<Count[]>(count);
+    options.size_count = 0;
     std::size_t start = 0;
     for (;;) {
         const auto separator = value.find(',', start);
@@ -72,13 +76,13 @@ lab::Buffer<Count> parse_sizes(const std::string& value) {
         if (size == 0 || size > max_size) {
             throw std::invalid_argument("sizes must be between 1 and 100000000");
         }
-        for (Count previous : sizes) {
-            if (previous == size) throw std::invalid_argument("--sizes contains a duplicate size");
+        for (std::size_t i = 0; i < options.size_count; ++i) {
+            if (options.sizes[i] == size) {
+                throw std::invalid_argument("--sizes contains a duplicate size");
+            }
         }
-        sizes.push(size);
-        if (separator == std::string::npos) {
-            return sizes;
-        }
+        options.sizes[options.size_count++] = size;
+        if (separator == std::string::npos) return;
         start = separator + 1;
     }
 }
@@ -93,7 +97,7 @@ Options parse_options(int argc, char* argv[]) {
         }
         const std::string value(argv[index]);
         if (option == "--sizes") {
-            options.sizes = parse_sizes(value);
+            parse_sizes(options, value);
         } else if (option == "--samples") {
             options.samples = parse_count(value, option);
             if (options.samples == 0 || options.samples > max_samples) {
@@ -114,6 +118,7 @@ Options parse_options(int argc, char* argv[]) {
             throw std::invalid_argument("unknown option " + option);
         }
     }
+    if (!options.sizes) parse_sizes(options, "10000,100000,1000000,10000000,100000000");
     return options;
 }
 
@@ -130,17 +135,14 @@ Count insert_medians(Tree& tree, Key begin, Key end) {
 }
 
 // Формирует воспроизводимую выборку ключей.
-lab::Buffer<Key> sample_keys(Count size, const Options& options) {
+UnqPtr<Key[]> sample_keys(Count size, Count count, Count seed) {
     // Берём по ключу из непересекающихся интервалов и перемешиваем выборку.
-    const Count tenth = size < 10 ? 1 : size / 10;
-    const Count count = tenth < options.samples ? tenth : options.samples;
-    std::mt19937_64 random(options.seed);
-    lab::Buffer<Key> keys;
-    keys.reserve(count);
+    std::mt19937_64 random(seed);
+    auto keys = MakeUnq<Key[]>(count);
     for (Count index = 0; index < count; ++index) {
         const Count begin = index * size / count;
         const Count end = (index + 1) * size / count;
-        keys.push(static_cast<Key>(begin + random() % (end - begin)));
+        keys[index] = static_cast<Key>(begin + random() % (end - begin));
     }
     for (Count remaining = count; remaining > 1; --remaining) {
         std::swap(keys[remaining - 1], keys[random() % remaining]);
@@ -229,7 +231,7 @@ public:
                 << ',' << metadata_ << '\n';
     }
 
-    // Сбрасывает буфер CSV и проверяет запись.
+    // Завершает запись серии в CSV и проверяет результат.
     void flush() {
         if (!output_.flush()) {
             throw std::runtime_error("could not write benchmark CSV");
@@ -243,8 +245,9 @@ private:
 
 // Замеряет операции на дереве заданного размера.
 void run_series(Count size, Count repeat, const Options& options, CsvResults& results) {
-    const auto keys = sample_keys(size, options);
-    const auto sample_count = keys.size();
+    const Count tenth = size < 10 ? 1 : size / 10;
+    const Count sample_count = tenth < options.samples ? tenth : options.samples;
+    const auto keys = sample_keys(size, sample_count, options.seed);
     Tree tree;
 
     const auto insert_start = Clock::now();
@@ -257,7 +260,8 @@ void run_series(Count size, Count repeat, const Options& options, CsvResults& re
     Count hits = 0;
     Count found_sum = 0;
     const auto find_start = Clock::now();
-    for (const Key key : keys) {
+    for (Count i = 0; i < sample_count; ++i) {
+        const Key key = keys[i];
         const Key* found = tree.find(key);
         if (found != nullptr) {
             hits += *found == key;
@@ -285,12 +289,12 @@ void run_series(Count size, Count repeat, const Options& options, CsvResults& re
 
     Count erased = 0;
     const auto erase_start = Clock::now();
-    for (const Key key : keys) {
-        erased += tree.erase(key);
+    for (Count i = 0; i < sample_count; ++i) {
+        erased += tree.erase(keys[i]);
     }
     const auto erase_elapsed = Clock::now() - erase_start;
-    for (const Key key : keys) {
-        if (tree.find(key)) throw std::runtime_error("erased key still present");
+    for (Count i = 0; i < sample_count; ++i) {
+        if (tree.find(keys[i])) throw std::runtime_error("erased key still present");
     }
     if (erased != sample_count || tree.size() != size - sample_count) {
         throw std::runtime_error("erase left an unexpected set of keys");
@@ -321,7 +325,8 @@ int main(int argc, char* argv[]) {
             }
         }
         CsvResults results(options.output.empty() ? std::cout : file, options);
-        for (const auto size : options.sizes) {
+        for (std::size_t i = 0; i < options.size_count; ++i) {
+            const Count size = options.sizes[i];
             for (Count repeat = 0; repeat < options.repeats; ++repeat) {
                 std::cerr << "tree_size=" << size << " repeat=" << repeat + 1 << '\n';
                 run_series(size, repeat + 1, options, results);

@@ -1,36 +1,40 @@
 #include "TestSupport.hpp"
 #include "tree/AVLTree.hpp"
 
-#include "tree/Buffer.hpp"
+#include <initializer_list>
 
 using Tree = lab::AVLTree<int>;
 using lab::Traversal;
 
 namespace {
 
-using Values = lab::Buffer<int>;
-
-// Сравнивает результаты обходов по порядку и длине.
-bool operator==(const Values& a, const Values& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (a[i] != b[i]) return false;
+// Сверяет каждое значение при посещении, для ЛКП проверяет и прошивку.
+template<class Expected>
+void check_order(const Tree& tree, Traversal order, Expected expected) {
+    std::size_t index = 0;
+    auto check_value = [&](int value) {
+        CHECK(index < tree.size());
+        CHECK(value == expected(index));
+        ++index;
+    };
+    tree.for_each(order, check_value);
+    CHECK(index == tree.size());
+    if (order == Traversal::lkp) {
+        index = 0;
+        tree.for_each_threaded(check_value);
+        CHECK(index == tree.size());
     }
-    return true;
 }
 
-// Собирает значения обычного обхода.
-Values visit(const Tree& tree, Traversal order) {
-    Values values;
-    tree.for_each(order, [&](int value) { values.push(value); });
-    return values;
+// Проверяет порядок обхода по заданному списку.
+void check_visit(const Tree& tree, Traversal order, std::initializer_list<int> values) {
+    CHECK(tree.size() == values.size());
+    check_order(tree, order, [&](std::size_t i) { return values.begin()[i]; });
 }
 
-// Собирает значения прошитого обхода.
-Values threaded(const Tree& tree) {
-    Values values;
-    tree.for_each_threaded([&](int value) { values.push(value); });
-    return values;
+// Проверяет оба обхода ЛКП на последовательных ключах.
+void check_range(const Tree& tree, int first) {
+    check_order(tree, Traversal::lkp, [first](std::size_t i) { return first + static_cast<int>(i); });
 }
 
 }  // namespace
@@ -39,24 +43,22 @@ Values threaded(const Tree& tree) {
 int main() {
     return lab::test::run([] {
         Tree tree;
-        CHECK(visit(tree, Traversal::lkp).empty());
-        CHECK(threaded(tree).empty());
+        check_visit(tree, Traversal::lkp, {});
         CHECK(tree.empty());
-        CHECK_THROWS_AS(visit(tree, static_cast<Traversal>(-1)), std::invalid_argument);
+        CHECK_THROWS_AS(check_visit(tree, static_cast<Traversal>(-1), {}), std::invalid_argument);
         for (const int value : {8, 3, 10, 1, 6, 14, 4, 7, 13}) {
             tree.insert(value);
         }
 
-        CHECK(visit(tree, Traversal::klp) == Values{8, 3, 1, 6, 4, 7, 13, 10, 14});
-        CHECK(visit(tree, Traversal::kpl) == Values{8, 13, 14, 10, 3, 6, 7, 4, 1});
-        CHECK(visit(tree, Traversal::lkp) == Values{1, 3, 4, 6, 7, 8, 10, 13, 14});
-        CHECK(visit(tree, Traversal::lpk) == Values{1, 4, 7, 6, 3, 10, 14, 13, 8});
-        CHECK(visit(tree, Traversal::plk) == Values{14, 10, 13, 7, 4, 6, 1, 3, 8});
-        CHECK(visit(tree, Traversal::pkl) == Values{14, 13, 10, 8, 7, 6, 4, 3, 1});
-        CHECK(threaded(tree) == visit(tree, Traversal::lkp));
+        check_visit(tree, Traversal::klp, {8, 3, 1, 6, 4, 7, 13, 10, 14});
+        check_visit(tree, Traversal::kpl, {8, 13, 14, 10, 3, 6, 7, 4, 1});
+        check_visit(tree, Traversal::lkp, {1, 3, 4, 6, 7, 8, 10, 13, 14});
+        check_visit(tree, Traversal::lpk, {1, 4, 7, 6, 3, 10, 14, 13, 8});
+        check_visit(tree, Traversal::plk, {14, 10, 13, 7, 4, 6, 1, 3, 8});
+        check_visit(tree, Traversal::pkl, {14, 13, 10, 8, 7, 6, 4, 3, 1});
         tree.erase(8);
         tree.insert(9);
-        CHECK(threaded(tree) == visit(tree, Traversal::lkp));
+        check_visit(tree, Traversal::lkp, {1, 3, 4, 6, 7, 9, 10, 13, 14});
         CHECK(lab::test::check_avl(tree.root()) == 4);
 
         for (const int direction : {-1, 1}) {
@@ -64,13 +66,13 @@ int main() {
             for (int value = 0; value < 100; ++value) {
                 CHECK(sorted.insert(direction * value));
                 lab::test::check_avl(sorted.root());
-                CHECK(threaded(sorted) == visit(sorted, Traversal::lkp));
+                check_range(sorted, direction > 0 ? 0 : -value);
             }
             CHECK(sorted.height() <= 9);
             for (int value = 0; value < 100; ++value) {
                 CHECK(sorted.erase(direction * value));
                 lab::test::check_avl(sorted.root());
-                CHECK(threaded(sorted) == visit(sorted, Traversal::lkp));
+                check_range(sorted, direction > 0 ? value + 1 : -99);
             }
             CHECK(sorted.empty());
         }

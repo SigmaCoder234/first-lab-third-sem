@@ -60,27 +60,19 @@ void check_shared_nodes() {
     CHECK(Tracked::alive == 0);
 }
 
-// Проверяет рост, перенос и освобождение элементов временного массива.
-void check_buffer() {
-    lab::Buffer<ShrdPtr<Tracked>> items;
-    CHECK_THROWS_AS(items.back(), std::out_of_range);
-    CHECK_THROWS_AS(items.pop(), std::out_of_range);
-    for (int i = 0; i < 17; ++i) items.push(MakeShrd<Tracked>(i));
-    items.push(items[0]);
-    CHECK(items.back().GetReferenceCount() == 2);
-    items.pop();
-    CHECK(items[0].GetReferenceCount() == 1);
-    auto moved = std::move(items);
-    CHECK(items.empty());
-    items = std::move(moved);
-    CHECK(moved.empty());
-    CHECK(items.size() == 17);
-    CHECK_THROWS_AS(items[17], std::out_of_range);
-    while (!items.empty()) {
-        CHECK(items.back()->key == static_cast<int>(items.size()) - 1);
-        items.pop();
-    }
-    CHECK(Tracked::alive == 0);
+// Проверяет, что поворот меняет связь у родителя и сохраняет сами узлы.
+void check_branch_rotation() {
+    lab::AVLTree<int> tree;
+    for (int key : {8, 4, 12, 3}) tree.insert(key);
+    const auto* root = tree.root();
+    const auto* old_left = root->left();
+    const auto* pivot = old_left->left();
+    CHECK(tree.insert(2));
+    CHECK(tree.root() == root);
+    CHECK(root->left() == pivot);
+    CHECK(pivot->right() == old_left);
+    CHECK(pivot->left()->value() == 2);
+    lab::test::check_avl(root);
 }
 
 }  // namespace
@@ -89,7 +81,7 @@ void check_buffer() {
 int main() {
     return lab::test::run([] {
         check_shared_nodes();
-        check_buffer();
+        check_branch_rotation();
         {
             lab::AVLTree<Tracked> tree;
             for (int value = 0; value < 6000; ++value) {

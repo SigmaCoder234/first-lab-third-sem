@@ -1,13 +1,11 @@
 #pragma once
 
 #include "smart_ptr/ShrdPtr.hpp"
-#include "tree/Buffer.hpp"
 
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <functional>
-#include <iterator>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -65,7 +63,7 @@ public:
     // Копирует дерево вместе с его формой.
     AVLTree(const AVLTree& other) requires std::is_copy_constructible_v<T>
         : AVLTree(other.compare_) {
-        clone_from(other.root());
+        root_ = clone_subtree(other.root(), size_);
     }
 
     // Забирает узлы и опустошает исходное дерево.
@@ -145,7 +143,9 @@ public:
     template<class Visitor>
         requires std::is_invocable_v<Visitor&, const T&>
     void for_each(Traversal order, Visitor&& visitor) const {
-        for_each_node(order, [&](const Node& node) { std::invoke(visitor, node.value_); });
+        for_each_node(root(), traversal_steps(order), [&](const Node& node) {
+            std::invoke(visitor, node.value_);
+        });
     }
 
     // Обходит узлы по связям прошивки ЛКП.
@@ -167,7 +167,7 @@ public:
             throw std::out_of_range("Subtree root was not found");
         }
         AVLTree result(compare_);
-        result.clone_from(node);
+        result.root_ = clone_subtree(node, result.size_);
         return result;
     }
 
@@ -178,27 +178,7 @@ public:
         }
 
         const Node* candidate = find_node(pattern.root()->value());
-        struct Match {
-            const Node* left;
-            const Node* right;
-        };
-        Buffer<Match> pending{{candidate, pattern.root()}};
-        while (!pending.empty()) {
-            const auto [left, right] = pending.back();
-            pending.pop();
-            if (!left || !right) {
-                if (left != right) {
-                    return false;
-                }
-                continue;
-            }
-            if (left->value() != right->value()) {
-                return false;
-            }
-            pending.push({left->left(), right->left()});
-            pending.push({left->right(), right->right()});
-        }
-        return true;
+        return same_subtree(candidate, pattern.root());
     }
 
 private:
@@ -253,7 +233,8 @@ private:
         return nullptr;
     }
 
-    // Спускается до пустой ветви и перемещает значение только при вставке.
+    // node ссылается на корень дерева или на поле left_ / right_ родителя.
+    // При вставке в пустую ветвь присваивание меняет именно эту связь.
     bool insert_into(ShrdPtr<Node>& node, T& value) {
         if (!node) {
             node = MakeShrd<Node>(std::move(value));
@@ -307,60 +288,37 @@ private:
         return true;
     }
 
-    // Обходит узлы с помощью стека.
+    // Повторяет выбранный порядок действий в каждой непустой ветви.
     template<class Visitor>
-    void for_each_node(Traversal order, Visitor visitor) const {
-        const Steps steps = traversal_steps(order);
-        if (!root_) {
-            return;
-        }
-        struct Frame {
-            const Node* node;
-            std::size_t next = 0;
-        };
-        Buffer<Frame> stack{{root()}};
-        while (!stack.empty()) {
-            auto& frame = stack.back();
-            if (frame.next == std::size(steps.order)) {
-                stack.pop();
-                continue;
-            }
-            const Step step = steps.order[frame.next++];
+    static void for_each_node(const Node* node, const Steps& steps, const Visitor& visitor) {
+        if (!node) return;
+        for (Step step : steps.order) {
             if (step == Step::display) {
-                visitor(*frame.node);
+                visitor(*node);
+            } else if (step == Step::left) {
+                for_each_node(node->left(), steps, visitor);
             } else {
-                const Node* child = step == Step::left ? frame.node->left() : frame.node->right();
-                if (child) {
-                    stack.push({child});
-                }
+                for_each_node(node->right(), steps, visitor);
             }
         }
     }
 
-    // Копирует ветвь с сохранением её формы.
-    void clone_from(const Node* source) {
-        if (!source) {
-            return;
-        }
-        struct CopyTask {
-            const Node* original;
-            ShrdPtr<Node>* position;
-        };
-        Buffer<CopyTask> pending{{source, &root_}};
-        while (!pending.empty()) {
-            const auto [original, position] = pending.back();
-            pending.pop();
-            *position = MakeShrd<Node>(original->value());
-            (*position)->height_ = original->height_;
-            ++size_;
-            auto& copy = **position;
-            if (original->right()) {
-                pending.push({original->right(), &copy.right_});
-            }
-            if (original->left()) {
-                pending.push({original->left(), &copy.left_});
-            }
-        }
+    // Копирует узел и обе ветви, считая узлы новой копии.
+    static ShrdPtr<Node> clone_subtree(const Node* source, std::size_t& count) {
+        if (!source) return {};
+        auto copy = MakeShrd<Node>(source->value());
+        copy->left_ = clone_subtree(source->left(), count);
+        copy->right_ = clone_subtree(source->right(), count);
+        copy->height_ = source->height_;
+        ++count;
+        return copy;
+    }
+
+    // Сравнивает значения и расположение детей до первого различия.
+    static bool same_subtree(const Node* a, const Node* b) {
+        if (!a || !b) return a == b;
+        if (a->value() != b->value()) return false;
+        return same_subtree(a->left(), b->left()) && same_subtree(a->right(), b->right());
     }
 
     // Обменивает узлы, размеры и компараторы.
@@ -427,7 +385,7 @@ private:
     // Связывает соседние узлы в порядке ЛКП.
     void build_threads() const {
         const Node* previous = nullptr;
-        for_each_node(Traversal::lkp, [&](const Node& node) {
+        for_each_node(root(), traversal_steps(Traversal::lkp), [&](const Node& node) {
             if (previous) {
                 previous->successor_ = &node;
             } else {
